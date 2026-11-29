@@ -170,8 +170,8 @@ test('Tab lists the repos for free text, and the pick stays while typing goes on
 	await until(() => submitted.length === 1);
 	expect(submitted[0]).toEqual({
 		input: 'fix the login page',
-		// The work dir's own profile leads the repo's list.
-		profile: 't',
+		// The repo's own profile: the work dir's are for its own spaces.
+		profile: 'data-profile',
 		repos: [data.name],
 	});
 });

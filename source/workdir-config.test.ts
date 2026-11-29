@@ -123,6 +123,35 @@ test("another repo's section applies nothing", () => {
 	).toStrictEqual(['.lasagna/workdir.yml', '.pappardelle.yml']);
 });
 
+test("the workdir's top-level profiles are a repo's only when it has none of its own", () => {
+	// Setup writes a top-level profile for the work dir's own spaces.
+	const top = 'version: 1\nprofiles:\n  work:\n    display_name: Work\n';
+	const profileNames = (files: Record<string, string>) =>
+		Object.keys(
+			(loadRawMergedConfig(workdirFixture(files).paths)['profiles'] ??
+				{}) as Record<string, unknown>,
+		);
+
+	// Its own file's profiles, or its section's inferred ones, replace them.
+	expect(
+		profileNames({
+			'.lasagna/workdir.yml': `${top}repos:\n  api: {}\n`,
+			'api/.pappardelle.yml': `version: 1\n${PROFILES}`,
+		}),
+	).toStrictEqual(['t']);
+	expect(
+		profileNames({
+			'.lasagna/workdir.yml': `${top}repos:\n  api:\n    inferred:\n      config:\n        profiles:\n          api: {display_name: API}\n`,
+		}),
+	).toStrictEqual(['api']);
+	// A repo with no profiles still gets the work dir's.
+	expect(
+		profileNames({
+			'.lasagna/workdir.yml': `${top}repos:\n  api:\n    team_prefix: API\n`,
+		}),
+	).toStrictEqual(['work']);
+});
+
 test("the working tree's file wins over the main checkout's", () => {
 	const {paths, work} = workdirFixture({
 		'api/.pappardelle.yml': `version: 1\n${PROFILES}team_prefix: MAIN\n`,

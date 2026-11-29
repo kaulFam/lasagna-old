@@ -822,7 +822,7 @@ export function loadConfigFromPaths(opts: ConfigPaths): PappardelleConfig {
 		throw new ConfigValidationError(errors);
 	}
 
-	const layers = parsedLayers(files);
+	const layers = mergeLayers(files);
 	if (layers.every(({layer}) => !layer)) {
 		throw new ConfigNotFoundError(opts.projectDir ?? '(no project dir)');
 	}
@@ -856,7 +856,7 @@ export function loadRawMergedConfig(
 		throw new ConfigNotFoundError(opts.projectDir ?? '(no project dir)');
 	}
 
-	const layers = parsedLayers(files);
+	const layers = mergeLayers(files);
 	buildConfigFromLayers(
 		layers.map(({label, layer}) => ({label, layer: structuredClone(layer)})),
 	);
@@ -1468,6 +1468,43 @@ export function parsedLayers(
 	files: ConfigLayerFile[],
 ): Array<{label: string; layer: Record<string, unknown> | null}> {
 	return files.map(file => ({label: file.label, layer: layerOf(file)}));
+}
+
+function sectionOf(file: ConfigLayerFile): string | undefined {
+	return file.kind === 'read' ? file.section : undefined;
+}
+
+function hasProfiles(layer: Record<string, unknown> | null): boolean {
+	const profiles = layer?.['profiles'];
+	return isPlainMap(profiles) && Object.keys(profiles).length > 0;
+}
+
+/**
+ * The layers a config is merged from. The profiles at a workdir file's top
+ * level are for the work dir's own spaces (its root and ticket spaces), so a
+ * repo with profiles of its own, in its .pappardelle.yml or its workdir
+ * section, does not get them: they would lead its list and be picked for
+ * its spaces in place of the repo's. A repo with none still gets them.
+ */
+function mergeLayers(
+	files: ConfigLayerFile[],
+): Array<{label: string; layer: Record<string, unknown> | null}> {
+	const layers = parsedLayers(files);
+	const repoHasProfiles = files.some(
+		(file, index) =>
+			(file.role === 'project' ||
+				file.role === 'local' ||
+				(file.role === 'workdir' && sectionOf(file) !== 'top')) &&
+			hasProfiles(layers[index]!.layer),
+	);
+	if (!repoHasProfiles) return layers;
+	return layers.map((entry, index) => {
+		const file = files[index]!;
+		if (file.role !== 'workdir' || sectionOf(file) !== 'top' || !entry.layer)
+			return entry;
+		const {profiles: _profiles, ...rest} = entry.layer;
+		return {...entry, layer: Object.keys(rest).length > 0 ? rest : null};
+	});
 }
 
 /**
