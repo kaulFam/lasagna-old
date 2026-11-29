@@ -550,11 +550,13 @@ export default function PromptDialog({
 		if (resolved === null) return;
 
 		// A key worked on in several repos is asked about once, on the repo its
-		// prefix defaults to, whether it was typed or is a ready row's.
+		// prefix defaults to, whether it was typed or is a ready row's. So is
+		// free text that names several repos, or none.
 		if (
 			pickedRepos === null &&
 			!(ready.onRow && rowRepos?.key === resolved) &&
-			(choices?.rows.filter(row => row.suggested).length ?? 0) > 1
+			(choices?.ask === true ||
+				(choices?.rows.filter(row => row.suggested).length ?? 0) > 1)
 		) {
 			setRepoStage('confirming');
 			return;
@@ -690,11 +692,13 @@ export default function PromptDialog({
 				title={
 					chosenRepos.length > 1
 						? `+ New Ticket Space in ${chosenRepos.join(' + ')}`
-						: leadRepo !== undefined && repos
-							? `+ New Session in ${leadRepo}`
-							: repo
-								? `+ New Session in ${repo.name}`
-								: '+ New Session'
+						: repos && pickedRepos === null && choices?.ask === true
+							? '+ New Session (Enter asks which repo)'
+							: leadRepo !== undefined && repos
+								? `+ New Session in ${leadRepo}`
+								: repo
+									? `+ New Session in ${repo.name}`
+									: '+ New Session'
 				}
 				borderColor="green"
 				titleColor="greenBright"

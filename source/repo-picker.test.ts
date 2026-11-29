@@ -1,6 +1,7 @@
 import {test, expect} from 'bun:test';
 import {press} from '../test/helpers/key-press.ts';
 import {
+	reposNamedIn,
 	defaultRepoIndex,
 	formatShare,
 	pickedRepos,
@@ -128,8 +129,8 @@ test('the default repo need not have the largest share', () => {
 	expect(choices.rows[choices.defaultIndex]!.name).toBe('api');
 });
 
-test('free text and an unknown prefix keep the work dir\u2019s order and the last repo used', () => {
-	for (const input of ['fix the login', 'ZZZ-1', '']) {
+test('an unknown prefix keeps the work dir\u2019s order and the last repo used', () => {
+	for (const input of ['ZZZ-1', '']) {
 		const choices = repoChoices({
 			repos,
 			input,
@@ -139,18 +140,63 @@ test('free text and an unknown prefix keep the work dir\u2019s order and the las
 		expect(choices.rows.map(row => row.name)).toEqual(repos);
 		expect(choices.rows.every(row => !row.suggested)).toBe(true);
 		expect(choices.rows[choices.defaultIndex]!.name).toBe('data');
+		expect(choices.ask).toBeUndefined();
 	}
 
 	// The selected space's repo comes before the last one used.
 	const choices = repoChoices({
 		repos,
-		input: 'fix it',
+		input: 'ZZZ-2',
 		suggestions: scan,
 		selected: 'infra',
 		lastUsed: 'data',
 	});
 	expect(choices.rows[choices.defaultIndex]!.name).toBe('infra');
-	expect(choices.prefix).toBeUndefined();
+});
+
+test('free text goes in the repo it names, asks about several, and asks when it names none', () => {
+	const names = (input: string) => {
+		const choices = repoChoices({
+			repos,
+			input,
+			suggestions: scan,
+			selected: 'infra',
+			lastUsed: 'data',
+		});
+		return {
+			lead: choices.rows.filter(row => row.suggested).map(row => row.name),
+			picked: choices.rows[choices.defaultIndex]!.name,
+			ask: choices.ask === true,
+			prefix: choices.prefix,
+		};
+	};
+
+	// Named once, as a whole word in any case: taken, no question.
+	expect(names('make the WEB deploy faster')).toEqual({
+		lead: ['web'],
+		picked: 'web',
+		ask: false,
+		prefix: undefined,
+	});
+	// Named twice: both lead, and the suggested-rows rule asks.
+	expect(names('move data from api')).toMatchObject({
+		lead: ['api', 'data'],
+		ask: false,
+	});
+	// Named nowhere (and not inside another word): asked, whatever was
+	// selected or last used.
+	expect(names('webby datasets')).toMatchObject({lead: [], ask: true});
+	expect(names('fix the login')).toMatchObject({lead: [], ask: true});
+});
+
+test('a repo named with a dash is a whole word, and part of it is not', () => {
+	expect(
+		reposNamedIn('make tts-business deploy faster.', [
+			'appian-server',
+			'tts-business',
+		]),
+	).toEqual(['tts-business']);
+	expect(reposNamedIn('the tts side', ['tts-business'])).toEqual([]);
 });
 
 test('without a scan, the repos whose own config names the prefix are suggested', () => {

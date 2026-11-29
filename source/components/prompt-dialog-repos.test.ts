@@ -176,6 +176,30 @@ test('Tab lists the repos for free text, and the pick stays while typing goes on
 	});
 });
 
+test('free text that names no repo asks which on Enter, whatever was used last', async () => {
+	const {view, submitted, shows, web} = await renderDialog('api');
+	await view.stdin.write('make the deploy faster');
+	await shows('+ New Session (Enter asks which repo)');
+	await view.stdin.write('\r');
+	await shows(`  2 [ ] ${web.name}`);
+	expect(submitted).toEqual([]);
+	await view.stdin.write('2');
+	// Free text then goes through the profile list.
+	await view.stdin.write('\r');
+	await until(() => submitted.length === 1);
+	expect(submitted[0]!.repos).toEqual([web.name]);
+});
+
+test('free text that names a repo goes in that repo without asking', async () => {
+	const {view, submitted, shows, data} = await renderDialog('api');
+	await view.stdin.write(`make ${data.name} deploy faster`);
+	await shows(`+ New Session in ${data.name}`);
+	await view.stdin.write('\r');
+	await view.stdin.write('\r');
+	await until(() => submitted.length === 1);
+	expect(submitted[0]!.repos).toEqual([data.name]);
+});
+
 test('Escape in the list goes back to the prompt and changes nothing', async () => {
 	const {view, shows, api} = await renderDialog('api');
 	await view.stdin.write('\t');

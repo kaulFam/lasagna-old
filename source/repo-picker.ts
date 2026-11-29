@@ -94,15 +94,39 @@ export type RepoChoices = {
 	rows: RepoChoice[];
 	/** The row the list opens on: the repo the space goes in unless another is picked. */
 	defaultIndex: number;
+	/**
+	 * Enter must open the list before a space is made: free text that names no
+	 * repo, so no repo is taken for it unseen.
+	 */
+	ask?: boolean;
 };
+
+function escapeRegExp(text: string): string {
+	return text.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+}
+
+/**
+ * The work dir's repos that free text names, as whole words in any case, in
+ * the work dir's order. A `-` counts as part of a word, so `tts` alone does
+ * not name `tts-business`.
+ */
+export function reposNamedIn(text: string, repos: readonly string[]): string[] {
+	return repos.filter(name =>
+		new RegExp(`(^|[^\\w-])${escapeRegExp(name)}($|[^\\w-])`, 'i').test(text),
+	);
+}
 
 /**
  * The repos to offer for what is typed. An issue key leads with the repos its
  * prefix is worked on in, largest share first, and opens on the prefix's
  * default repo; the other repos follow in the work dir's order. Without a
- * scan, a repo whose own config names the prefix is suggested instead. Free
- * text, and a key whose prefix nothing knows, keeps the work dir's order and
- * opens on the selected space's repo, else the last one used.
+ * scan, a repo whose own config names the prefix is suggested instead. A key
+ * whose prefix nothing knows keeps the work dir's order and opens on the
+ * selected space's repo, else the last one used.
+ *
+ * Free text is never put in a repo it does not name. The repos it names lead
+ * and are suggested: one is taken as it is, several are asked about. Text
+ * that names none asks, with every repo listed in the work dir's order.
  */
 export function repoChoices(options: {
 	/** The work dir's repos, in its order. */
@@ -116,6 +140,8 @@ export function repoChoices(options: {
 }): RepoChoices {
 	const {repos, suggestions} = options;
 	const prefix = issuePrefix(options.input);
+	if (prefix === undefined && options.input.trim() !== '' && repos.length > 1)
+		return freeTextChoices(repos, options.input);
 	const found = prefix === undefined ? undefined : suggestions.get(prefix);
 	// A repo scan knew that the work dir no longer lists is not offered.
 	const scanned = (found?.repos ?? []).filter(({name}) => repos.includes(name));
@@ -150,6 +176,20 @@ export function repoChoices(options: {
 		rows,
 		defaultIndex,
 	};
+}
+
+function freeTextChoices(repos: readonly string[], input: string): RepoChoices {
+	const named = reposNamedIn(input, repos);
+	const rows = [
+		...named.map(name => ({name, suggested: true})),
+		...repos
+			.filter(name => !named.includes(name))
+			.map(name => ({name, suggested: false})),
+	];
+	// Several named repos are asked about by the suggested-rows rule.
+	return named.length === 0
+		? {rows, defaultIndex: 0, ask: true}
+		: {rows, defaultIndex: 0};
 }
 
 /** A share as the list shows it: `62%`, and `<1%` for a trace. */
