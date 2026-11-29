@@ -96,8 +96,7 @@ export const SETUP_HELP = `
 	left as it was.
 
 	Last, it checks what the rail needs: each issue tracker's and VCS host's
-	CLI, installed and logged in (acli, gh), each repo's companion command,
-	and tmux, jq and yq. It prints the command that fixes each one, and from
+	CLI, installed and logged in (acli, gh), and tmux, jq and yq. It prints the command that fixes each one, and from
 	a terminal offers to run the logins for you. The check never changes the
 	exit code.
 

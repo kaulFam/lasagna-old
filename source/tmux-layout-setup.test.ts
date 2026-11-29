@@ -5,6 +5,7 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {test, expect} from 'bun:test';
 import {teardown} from '../test/helpers/teardown.ts';
+import {NO_COMPANION_ENV} from './companion-mode.ts';
 import {PANE_FRAME_SIZE, PANE_TITLE_OPTION} from './pane-frame-options.ts';
 import {testTmuxState} from '../test/helpers/state.ts';
 import {
@@ -185,6 +186,45 @@ test('a narrow window puts the agent below the rail with no companion', async ()
 		`${listPaneId} 80 1 rail`,
 		`${layout!.agentViewerPaneId} 80 0 agent`,
 	]);
+});
+
+test('with the companion off, a wide window is rail and agent, and a rebuild adds none', async () => {
+	if (!(await tmuxAvailable())) {
+		expect().pass('tmux unavailable');
+		return;
+	}
+
+	const {run, listPaneId} = await isolatedPane(200);
+	const saved = process.env[NO_COMPANION_ENV];
+	process.env[NO_COMPANION_ENV] = '1';
+	teardown(() => {
+		if (saved === undefined)
+			Reflect.deleteProperty(process.env, NO_COMPANION_ENV);
+		else process.env[NO_COMPANION_ENV] = saved;
+	});
+	const panes = async () => {
+		const listed = await run([
+			'list-panes',
+			'-t',
+			listPaneId,
+			'-F',
+			`#{${PANE_TITLE_OPTION}}`,
+		]);
+		return listed.split('\n');
+	};
+
+	let layout = (await setupPappardellLayout())!;
+	expect(layout.companionViewerPaneId).toBe('');
+	expect(await panes()).toStrictEqual(['rail', 'agent']);
+
+	// Narrow and wide again rebuilds the panes, as a window resize does.
+	for (const width of ['80', '200']) {
+		await run(['resize-window', '-t', 'fixture', '-x', width, '-y', '50']);
+		({layout} = await reconcilePaneLayout(layout, false));
+	}
+
+	expect(layout.companionViewerPaneId).toBe('');
+	expect(await panes()).toHaveLength(2);
 });
 
 test("a session created after layout while not viewed starts at the agent viewer's inner size", async () => {

@@ -1,3 +1,4 @@
+import {NO_COMPANION_ENV, companionEnabled} from './companion-mode.ts';
 import {isWorkdirRepoName} from './repo-config-files.ts';
 import {bunForChildren, isStandalone} from './runtime.ts';
 import {MAIN_WORKTREE_KEY} from './space-utils.ts';
@@ -33,6 +34,8 @@ export function buildSpawnEnv(
 		LASAGNA_PROJECT_ROOT: repoRoot,
 		LASAGNA_REGISTER_SPACE: registerSpace ? '1' : undefined,
 		...(mainRepoRoot ? {LASAGNA_MAIN_REPO_ROOT: mainRepoRoot} : {}),
+		// A repo's own env was read before a work dir's TUI turned this off.
+		...(companionEnabled() ? {} : {[NO_COMPANION_ENV]: '1'}),
 	};
 }
 
@@ -99,6 +102,8 @@ export function buildSessionEnvArgs(
 			? []
 			: ['-e', `LASAGNA_SPACE=${spaceKey}`]),
 		...(mainRepoRoot ? ['-e', `LASAGNA_MAIN_REPO_ROOT=${mainRepoRoot}`] : []),
+		// So the CLI an agent runs knows its space has no companion.
+		...(companionEnabled() ? [] : ['-e', `${NO_COMPANION_ENV}=1`]),
 	];
 }
 

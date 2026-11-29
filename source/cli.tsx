@@ -877,6 +877,11 @@ async function startOwnWorkdir() {
 const workdir = isWorkdirRepoName(repoName)
 	? await startOwnWorkdir()
 	: undefined;
+// A work dir's rail has no companion pane for now (companion-mode.ts).
+if (workdir) {
+	const {turnCompanionOff} = await import('./companion-mode.ts');
+	turnCompanionOff();
+}
 const tuiDaos = workdir?.daos ?? daos;
 type TuiRepo = {repoName: string; mainRoot: () => string; daos: StateDaos};
 /** The repos whose sessions this TUI looks after: its own, or its work dir's. */

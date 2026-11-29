@@ -146,6 +146,7 @@ import {
 	renderAgentLaunchFlags,
 	quoteLaunchValue,
 } from './config-launch-flags.ts';
+import {companionEnabled} from './companion-mode.ts';
 import {agentRulesFlags, installAgentRules} from './companion-rules.ts';
 import {
 	MAIN_PANE,
@@ -2360,7 +2361,10 @@ export async function setupPappardellLayout(): Promise<PaneLayout | null> {
 			PANE_TITLE_OPTION,
 			title,
 		];
+		// Without one, the agent takes the companion's columns, as when the
+		// window is too narrow for it.
 		const hasCompanion =
+			companionEnabled() &&
 			layout.direction !== 'vertical' &&
 			(layout.companionWidth ?? 0) >= MIN_COMPANION_WIDTH;
 		const agentWidth = layout.agentWidth ?? 40;
@@ -2378,7 +2382,9 @@ export async function setupPappardellLayout(): Promise<PaneLayout | null> {
 			];
 		} else {
 			log.info(
-				`Not enough space for companion pane (need ${MIN_COMPANION_WIDTH}, have ${layout.companionWidth})`,
+				companionEnabled()
+					? `Not enough space for companion pane (need ${MIN_COMPANION_WIDTH}, have ${layout.companionWidth})`
+					: 'No companion pane: it is off for this rail',
 			);
 			splits = split(
 				'-h',
@@ -3695,7 +3701,10 @@ export async function rebuildLayout(
 			}
 			agentViewerPaneId = agentResult.stdout.trim();
 
-			if ((layout.companionWidth ?? 0) >= MIN_COMPANION_WIDTH) {
+			if (
+				companionEnabled() &&
+				(layout.companionWidth ?? 0) >= MIN_COMPANION_WIDTH
+			) {
 				const companionResult = await runLayoutCommand(
 					[
 						'split-window',

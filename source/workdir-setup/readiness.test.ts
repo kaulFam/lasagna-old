@@ -53,7 +53,7 @@ test('a work dir with everything installed and logged in is ready', async () => 
 	const checks = await checkReadiness([repo()], machine().deps);
 
 	expect(checks.every(check => check.ok)).toBe(true);
-	expect(formatReadiness(checks)).toStartWith('\nReady: acli, gh, gitui, tmux');
+	expect(formatReadiness(checks)).toStartWith('\nReady: acli, gh, tmux');
 });
 
 test('acli not logged in is listed with the login for the configured site', async () => {
@@ -71,15 +71,16 @@ test('acli not logged in is listed with the login for the configured site', asyn
 	);
 });
 
-test('a missing companion program is listed with its install line', async () => {
-	const {deps} = machine({missing: ['lazygit']});
+test('a missing tool is listed with its install line, and no companion program is checked', async () => {
+	const {deps} = machine({missing: ['yq', 'lazygit']});
 
 	const text = formatReadiness(
 		await checkReadiness([repo({companion_command: 'lazygit -p .'})], deps),
 	);
 
-	expect(text).toContain('✗ lazygit (companion for api): not installed');
-	expect(text).toContain('brew install lazygit');
+	expect(text).toContain('✗ yq (used by idow): not installed');
+	expect(text).toContain('brew install yq');
+	expect(text).not.toContain('lazygit');
 });
 
 test('an accepted login runs with the token on stdin, and is checked again', async () => {

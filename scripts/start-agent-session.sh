@@ -228,6 +228,11 @@ SESSION_ENV=(-e "LASAGNA_REPO=$REPO_NAME" -e "LASAGNA_SPACE=$ISSUE_KEY")
 if [[ -n "${LASAGNA_MAIN_REPO_ROOT:-}" ]]; then
     SESSION_ENV+=(-e "LASAGNA_MAIN_REPO_ROOT=$LASAGNA_MAIN_REPO_ROOT")
 fi
+# A work dir's rail has no companion for now (source/companion-mode.ts): its
+# TUI passes this on, and the CLI an agent runs reads it from the session.
+if [[ "${LASAGNA_NO_COMPANION:-}" == 1 ]]; then
+    SESSION_ENV+=(-e "LASAGNA_NO_COMPANION=1")
+fi
 # Only the agent session gets these, mirroring buildAgentSessionEnvArgs() in
 # source/spawn-env.ts: Pi and agy report their status to the pane monitor only
 # when asked.
@@ -393,8 +398,9 @@ if [[ -n "$STATUS_GATE" ]]; then
 fi
 
 # Ensure companion tmux session (default: gitui; overridable via --companion-command).
-# An empty command leaves a plain shell.
-if ! tmux "${TMUX_SOCKET_ARGS[@]}" has-session -t "=$COMPANION_SESSION:" 2>/dev/null; then
+# An empty command leaves a plain shell. None at all where the companion is off.
+if [[ "${LASAGNA_NO_COMPANION:-}" != 1 ]] &&
+    ! tmux "${TMUX_SOCKET_ARGS[@]}" has-session -t "=$COMPANION_SESSION:" 2>/dev/null; then
     if [[ "$NO_AGENT" != true && -n "$COMPANION_COMMAND" ]]; then
         new_launch_session "$COMPANION_SESSION" "$COMPANION_COMMAND"
     else

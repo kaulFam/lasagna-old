@@ -461,7 +461,7 @@ Then it works out each repo's config:
 
 Setup writes only `repos.<name>.inferred` in `.lasagna/workdir.yml`, plus a top-level `version`, profile and shared issue tracker for the work dir's own spaces when they're missing. Settings you add beside `inferred`, your comments and a repo's own `.pappardelle.yml` stay and win over anything inferred; re-running setup rewrites only `inferred`. Repos never need a Lasagna file of their own.
 
-Setup ends by checking what the rail needs: the CLI of each issue tracker and VCS host, installed and logged in (`acli jira auth status`, `gh auth status`), each repo's companion command, and `tmux`, `jq` and `yq`. Anything missing is listed with the command that fixes it, and from a terminal setup offers to run the logins for you.
+Setup ends by checking what the rail needs: the CLI of each issue tracker and VCS host, installed and logged in (`acli jira auth status`, `gh auth status`), and `tmux`, `jq` and `yq`. Anything missing is listed with the command that fixes it, and from a terminal setup offers to run the logins for you.
 
 | Flag              |                                                                           |
 | ----------------- | ------------------------------------------------------------------------- |
@@ -496,6 +496,7 @@ Start `lasagna` at the work dir's root (or anywhere in it outside its configured
 
 - The work dir's own main space leads the rail. Its agent runs at the work dir's root, and its state is kept under `@<work dir>`.
 - A repo's main checkout has no row: work happens in spaces, and the work dir's own main space is where to talk to Lasagna about all of them.
+- There is no companion pane for now: the agent takes the whole right side, no companion session is started, and `lasagna companion` (and the MCP companion tools) say so instead of acting. Started on its own, a repo keeps its companion.
 - Every repo's spaces follow, grouped by repo. `t` groups them by ticket instead, so a ticket with a space in two repos reads as one. Each row carries a short tag for its repo.
 - `n` opens the usual dialog, for one repo: the one the selected space is in, else the one you last made a space in. Type an issue key and the dialog moves to the repo that key's prefix belongs in, with that repo's profiles. `Tab` lists every repo, the ones the prefix is worked on in first; `Space` ticks several. When a prefix is worked on in more than one repo, `Enter` shows that list first, on the suggested repo, and `Enter` again confirms it.
 
@@ -520,7 +521,7 @@ A space made in more than one repo is a **ticket space**: one lead agent that se
 - The space belongs to no repo. It is the work dir's own (`@<work dir>:B2B-123`), so its agent, its first prompt and its profile come from the work dir's top-level config, and which repos it holds is kept in `~/.lasagna/repos/@<work dir>/tickets/`. That config needs a `profiles` entry of its own: without one a ticket space is refused before any worktree is made.
 - If the lead agent cannot start after the worktrees are made, the ticket space is on the rail all the same, not started: select it to start its agent, or close it.
 - On the rail it sits under a `tickets` header with the tag of every repo it holds (`as+tb`), and each repo's PR status behind its tag. Each repo keeps its own branch and its own PR: run `lasagna link-pr <url>` from the repo's directory.
-- Its companion is a shell in the ticket folder, with a pane for each repo started in that repo's worktree with that repo's `companion_command`.
+- It has no companion while a work dir's rail runs without one. The code for one (a shell in the ticket folder, with a pane for each repo in that repo's worktree) stays for when it comes back.
 - `a` on the rail adds a repo to the selected space. So does `lasagna space add-repo [space] <repo>`, and the `space_add_repo` MCP tool for the agent itself. The repo's worktree is made in the folder, `CLAUDE.md` and the settings are written again, and the lead agent is told. Changes to one ticket run one at a time: a second add waits for the first, from wherever it was started.
 - Adding a second repo to a plain space makes it a ticket space. Once the new repo's worktree is ready, the plain agent is told to stop, and a lead agent starts in a new ticket folder on a handoff (`HANDOFF.md`: the issue, the plain agent's last turns, its branch's diff, written again when that agent has ended). The plain agent's sessions then end, and only after that is its worktree moved into the folder with `git worktree move`. Claude Code keeps conversations by directory, so the lead agent's is a new one. A plain space still being set up is not converted. If the lead agent cannot start, the plain space stays as it was and the worktree made for the new repo is removed. A worktree git will not move (one with submodules) stays where it is, and the lead agent is told its path.
 - Closing a ticket space runs each repo's `pre_workspace_deinit` in that repo's worktree, ends the sessions and removes the generated files. The worktrees stay, as a plain space's does.

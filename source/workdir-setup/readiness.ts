@@ -1,10 +1,10 @@
 // What a work dir needs before its rail can open spaces: the CLIs of its
-// issue trackers and VCS hosts, logged in, its repos' companion commands and
-// the tools Lasagna itself runs. `lasagna setup` checks them once it is done,
+// issue trackers and VCS hosts, logged in, and the tools Lasagna itself runs.
+// A work dir's spaces have no companion pane for now (companion-mode.ts), so
+// no companion program is checked. `lasagna setup` checks them once it is done,
 // says how to fix each one, and offers to run the logins it can.
 
 import {spawn} from 'node:child_process';
-import {getCompanionCommand, type PappardelleConfig} from '../config.ts';
 import {MIN_TMUX_VERSION, tmuxVersionTooOld} from '../tmux-version.ts';
 import {isRecord} from './answer.ts';
 
@@ -118,12 +118,6 @@ function vcsOf(use: ConfigUse): VcsHost {
 		provider,
 		host: configured ?? remoteHost(use.originUrl) ?? fallback,
 	};
-}
-
-/** The program a companion command starts: its first word after any VAR=x. */
-export function companionProgram(command: string): string | undefined {
-	const words = command.trim().split(/\s+/);
-	return words.find(word => word !== '' && !/^\w+=/.test(word));
 }
 
 function hostOf(url: string): string {
@@ -287,8 +281,8 @@ async function checkTmux(deps: ReadinessDeps): Promise<Check> {
 }
 
 /**
- * Check what the configs need. Repos that share a tracker, a VCS host or a
- * companion program are checked once, and named together.
+ * Check what the configs need. Repos that share a tracker or a VCS host are
+ * checked once, and named together.
  */
 export async function checkReadiness(
 	uses: ConfigUse[],
@@ -312,28 +306,12 @@ export async function checkReadiness(
 				return {key: `${vcs.provider} ${vcs.host}`, value: vcs, repo: use.repo};
 			}),
 	);
-	// The work dir's own spaces sit in folders no git UI can open, so they
-	// get a shell and need no companion program.
-	const programs = groupBy(
-		uses
-			.filter(use => use.checkout)
-			.flatMap(use => {
-				const program = companionProgram(
-					getCompanionCommand(use.config as unknown as PappardelleConfig),
-				);
-				return program ? [{key: program, value: program, repo: use.repo}] : [];
-			}),
-	);
-
 	return Promise.all([
 		...[...trackers.values()].map(async ({value, repos}) =>
 			checkTracker(value, repos, deps),
 		),
 		...[...hosts.values()].map(async ({value, repos}) =>
 			checkVcs(value, repos, deps),
-		),
-		...[...programs.values()].map(async ({value, repos}) =>
-			checkProgram(value, `companion for ${names(repos)}`, deps),
 		),
 		checkTmux(deps),
 		checkProgram('jq', 'used by idow', deps),

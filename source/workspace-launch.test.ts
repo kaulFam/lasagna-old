@@ -110,3 +110,64 @@ fi
 		);
 	});
 }
+
+test('with the companion off, no companion session is made and the agent session is told', () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-launch-'));
+	teardown(() => fs.rmSync(root, {recursive: true, force: true}));
+	const bin = path.join(root, 'bin');
+	fs.mkdirSync(bin);
+	const calls = path.join(root, 'tmux-calls');
+	// Record each tmux call; no session exists, and making one succeeds.
+	writeScript(
+		path.join(bin, 'tmux'),
+		`#!/bin/bash
+printf '%s\\n' "$*" >> "$TMUX_TEST_LOG"
+[[ "$3" == has-session ]] && exit 1
+exit 0
+`,
+	);
+	writeScript(path.join(bin, 'claude'), '#!/bin/bash\n');
+	execFileSync(
+		'bash',
+		[
+			path.resolve(import.meta.dirname, '../scripts/start-agent-session.sh'),
+			'--issue-key',
+			'TEST-123',
+			'--repo-name',
+			'test',
+			'--worktree',
+			root,
+			'--agent-session',
+			'agent-test-TEST-123',
+			'--companion-session',
+			'companion-test-TEST-123',
+			'--legacy-agent-session',
+			'claude-test-TEST-123',
+			'--agent-command',
+			'claude',
+			'--agent-is-claude',
+			'true',
+		],
+		{
+			stdio: 'pipe',
+			env: {
+				...process.env,
+				HOME: root,
+				PATH: `${bin}:${process.env.PATH!}`,
+				LASAGNA_TMUX_SOCKET: 'lasagna_inner',
+				LASAGNA_NO_COMPANION: '1',
+				TMUX_TEST_LOG: calls,
+			},
+		},
+	);
+
+	const made = fs
+		.readFileSync(calls, 'utf8')
+		.split('\n')
+		.filter(line => line.includes('new-session'));
+	expect(made.some(line => line.includes('companion-test-TEST-123'))).toBe(
+		false,
+	);
+	const agent = made.find(line => line.includes('agent-test-TEST-123'));
+	expect(agent).toContain('-e LASAGNA_NO_COMPANION=1');
+});

@@ -1,3 +1,4 @@
+import {COMPANION_OFF_MESSAGE, companionEnabled} from './companion-mode.ts';
 import {readFileSync} from 'node:fs';
 import {
 	CompanionUsageError,
@@ -242,6 +243,11 @@ export async function runCompanionCommand(
 		if (command.verb === 'help') {
 			deps.out(command.text);
 			return 0;
+		}
+
+		if (!companionEnabled()) {
+			deps.err(COMPANION_OFF_MESSAGE);
+			return 1;
 		}
 
 		return await execute(command, deps.resolveSpace(command.space), deps);
