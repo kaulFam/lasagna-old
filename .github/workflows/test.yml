@@ -189,9 +189,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Install tmux and yq
+      - name: Install tmux, git-crypt and yq
         run: |
-          sudo apt-get update && sudo apt-get install -y tmux
+          sudo apt-get update && sudo apt-get install -y tmux git-crypt
           sudo curl -fsSL -o /usr/local/bin/yq \
             https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_amd64
           sudo chmod +x /usr/local/bin/yq

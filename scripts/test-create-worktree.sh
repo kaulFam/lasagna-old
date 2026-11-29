@@ -572,6 +572,42 @@ teardown_repo
 
 # ==========================================================================
 
+echo -e "\n${BOLD}Test: a repo unlocked with git-crypt gets decrypted worktrees${RESET}"
+# git-crypt reads its key from the worktree's own git dir, so the script has
+# to give each new worktree a copy of the main checkout's key.
+if ! command -v git-crypt >/dev/null 2>&1; then
+    echo "  SKIP (git-crypt not installed)"
+else
+    setup_repo
+    # Keep the user's global git config, which may set up git-crypt's filter
+    # for every repo, out of these repos.
+    export GIT_CONFIG_GLOBAL="$TMPDIR_ROOT/gitconfig"
+    : > "$GIT_CONFIG_GLOBAL"
+    git -C "$MAIN_REPO" crypt init >/dev/null 2>&1
+    printf 'secret filter=git-crypt diff=git-crypt\n' > "$MAIN_REPO/.gitattributes"
+    printf 'hunter2\n' > "$MAIN_REPO/secret"
+    git -C "$MAIN_REPO" add .gitattributes secret
+    git -C "$MAIN_REPO" commit --quiet -m "add a secret"
+    git -C "$MAIN_REPO" push --quiet origin master 2>/dev/null
+    OUTPUT=$(create_worktree --issue-key "STA-960" --project-key "test" 2>/dev/null || true)
+    assert_valid_json "unlocked repo: stdout is valid JSON" "$OUTPUT"
+    assert_eq "unlocked repo: the worktree's secret is decrypted" "hunter2" \
+        "$(cat "$WORKTREES_ROOT/repo/STA-960/secret" 2>/dev/null)"
+
+    LOCKED="$TMPDIR_ROOT/locked"
+    git clone --quiet "$TMPDIR_ROOT/origin.git" "$LOCKED" 2>/dev/null
+    OUTPUT=$(MAIN_REPO="$LOCKED" create_worktree --issue-key "STA-961" --project-key "test" 2>&1 || true)
+    assert_eq "locked repo: refused with a message" \
+        "Error: locked uses git-crypt and its main checkout is locked; run git-crypt unlock there" \
+        "$(printf '%s\n' "$OUTPUT" | grep '^Error:')"
+    assert_eq "locked repo: no worktree is made" "no" \
+        "$([[ -e "$WORKTREES_ROOT/repo/STA-961" ]] && echo yes || echo no)"
+    unset GIT_CONFIG_GLOBAL
+    teardown_repo
+fi
+
+# ==========================================================================
+
 echo ""
 TOTAL=$((PASS + FAIL))
 if [[ "$FAIL" -eq 0 ]]; then
