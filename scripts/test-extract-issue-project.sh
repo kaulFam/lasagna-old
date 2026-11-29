@@ -229,6 +229,19 @@ argv=$(cat "$TMPDIR_ROOT/acli-argv.txt" 2>/dev/null || echo "MISSING")
 assert_contains "acli argv includes --fields" "--fields" "$argv"
 assert_contains "acli argv includes *all" "*all" "$argv"
 
+echo -e "\n${BOLD}Test: fetch_issue_json says why acli failed${RESET}"
+cat > "$FAKE_BIN/acli" <<'EOF'
+#!/bin/bash
+echo "✗ Error: unauthorized: use 'acli jira auth login' to authenticate" >&2
+exit 1
+EOF
+chmod +x "$FAKE_BIN/acli"
+
+reason=$(PATH="$FAKE_BIN:$PATH" fetch_issue_json "KAN-9" "$TMPDIR_ROOT/.pappardelle-jira.yml" 2>&1 >/dev/null) && status=0 || status=$?
+assert_eq "a failing acli fails the fetch" "1" "$status"
+assert_eq "its first line is the reason, without the mark" \
+    "unauthorized: use 'acli jira auth login' to authenticate" "$reason"
+
 # ==========================================================================
 
 echo -e "\n${BOLD}Test: extract_issue_project_candidates — beads uses the ID prefix${RESET}"

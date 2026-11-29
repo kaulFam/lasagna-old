@@ -2338,10 +2338,13 @@ export default function App({
 						),
 					);
 					if (result.code !== 0) {
+						// idow says "Error: …", and the log adds its own "Error:".
 						throw new Error(
-							result.stderr.trim() ||
+							(
+								result.stderr.trim() ||
 								result.stdout.match(/Error: .*/)?.[0] ||
-								`idow exited with ${result.signal ?? `code ${result.code}`}`,
+								`idow exited with ${result.signal ?? `code ${result.code}`}`
+							).replace(/^Error:\s*/, ''),
 						);
 					}
 					// Description routes only acquire an issue key once idow creates it.

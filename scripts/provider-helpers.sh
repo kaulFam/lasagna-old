@@ -156,6 +156,21 @@ get_gitlab_host() {
 # Fetch issue JSON from the configured tracker
 # Args: $1=issue_key, $2=config_path
 # Outputs: JSON to stdout
+# Runs a tracker CLI with its stdout as it is. Its stderr is held back, and
+# when the CLI fails, the first line of it goes to stderr as the reason, with
+# a leading mark and "Error: " dropped (acli writes "✗ Error: unauthorized:
+# use 'acli jira auth login' to authenticate").
+run_tracker_cli() {
+    local err rc=0
+    err=$(mktemp)
+    "$@" 2>"$err" || rc=$?
+    if [[ $rc -ne 0 ]]; then
+        grep -m 1 -v '^[[:space:]]*$' "$err" | sed -E 's/^[^[:alnum:]]*(Error:[[:space:]]*)?//' >&2
+    fi
+    rm -f "$err"
+    return "$rc"
+}
+
 fetch_issue_json() {
     local issue_key="$1"
     local config_path="$2"
@@ -164,13 +179,13 @@ fetch_issue_json() {
 
     case "$provider" in
         linear)
-            linctl issue get "$issue_key" --json 2>/dev/null
+            run_tracker_cli linctl issue get "$issue_key" --json
             ;;
         jira)
             # --fields '*all' matches the TS provider: acli's default view
             # field set (assignee, description, issuetype, status, summary)
             # omits `project`, which profile matching needs (STA-1649).
-            acli jira workitem view "$issue_key" --fields '*all' --json 2>/dev/null
+            run_tracker_cli acli jira workitem view "$issue_key" --fields '*all' --json
             ;;
         beads)
             # --id= rather than a positional: beads IDs can start with a run of

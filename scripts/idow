@@ -750,7 +750,14 @@ if [[ "$IS_NEW_ISSUE" == true ]]; then
 else
     # Fetch existing issue via provider
     print_step 3 "Fetching issue ($TRACKER_PROVIDER)..."
-    ISSUE_JSON=$(fetch_issue_json "$ISSUE_KEY" "$CONFIG_PATH") || error "Failed to fetch issue $ISSUE_KEY"
+    # The tracker CLI's reason (acli not logged in, say) goes into the error.
+    FETCH_REASON_FILE=$(mktemp)
+    if ! ISSUE_JSON=$(fetch_issue_json "$ISSUE_KEY" "$CONFIG_PATH" 2>"$FETCH_REASON_FILE"); then
+        FETCH_REASON=$(head -n 1 "$FETCH_REASON_FILE")
+        rm -f "$FETCH_REASON_FILE"
+        error "Failed to fetch issue $ISSUE_KEY${FETCH_REASON:+: $FETCH_REASON}"
+    fi
+    rm -f "$FETCH_REASON_FILE"
     TITLE=$(extract_issue_title "$ISSUE_JSON" "$CONFIG_PATH")
     DESCRIPTION=$(extract_issue_description "$ISSUE_JSON" "$CONFIG_PATH")
     ISSUE_URL=$(extract_issue_url "$ISSUE_JSON" "$CONFIG_PATH" "$ISSUE_KEY")
