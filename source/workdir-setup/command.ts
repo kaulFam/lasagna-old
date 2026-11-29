@@ -20,6 +20,7 @@ import {
 } from '../config.ts';
 import {ConfigNotFoundError, ConfigValidationError} from '../config-errors.ts';
 import {pLimit} from '../providers/concurrency.ts';
+import {STATE_DIR_NAME} from '../state-dir.ts';
 import {
 	KEY_SPECS,
 	keyFor,
@@ -1329,12 +1330,59 @@ type SetupOptions = {
 	concurrency: number;
 };
 
+/**
+ * Asks a claude with no tools to fix a reply whose JSON does not parse. The
+ * content is usually right and the slip is small (an unescaped quote in a
+ * shell command), so this costs a fraction of learning the repo again.
+ */
+function repairPrompt(error: string, reply: string): string {
+	return [
+		`The reply below was meant to be one JSON object, but it does not parse (${error}).`,
+		'Return the same object with its JSON fixed: the same values and notes, nothing added, changed or left out.',
+		'Reply with the JSON object alone, with no code fence and no other text.',
+		'',
+		'<reply>',
+		reply,
+		'</reply>',
+	].join('\n');
+}
+
+/**
+ * Keep a reply that did not parse, so what Claude wrote can be read after
+ * the run. Returns where it went, or undefined when it could not be written.
+ */
+function saveUnreadAnswer(
+	repo: string,
+	reply: string,
+	env: NodeJS.ProcessEnv,
+	now: Date,
+): string | undefined {
+	const dir = path.join(env['HOME'] ?? os.homedir(), STATE_DIR_NAME, 'logs');
+	const stamp = now.toISOString().replaceAll(':', '-');
+	const file = path.join(
+		dir,
+		`setup-${repo.replaceAll(/[^\w.-]/g, '_')}-${stamp}.txt`,
+	);
+	try {
+		fs.mkdirSync(dir, {recursive: true});
+		fs.writeFileSync(file, reply);
+		return file;
+	} catch {
+		return undefined;
+	}
+}
+
 /** Learn one repo with Claude, on top of what the scan says. */
 async function learnRepo(
 	proposal: RepoProposal,
 	scan: ScanResult,
 	access: JiraAccess,
-	options: {model?: string; timeoutMs: number; env: NodeJS.ProcessEnv},
+	options: {
+		model?: string;
+		timeoutMs: number;
+		env: NodeJS.ProcessEnv;
+		now?: () => Date;
+	},
 ): Promise<RepoProposal> {
 	const docs = workdirDocs(scan.workdir, proposal.repo);
 	const run = await runClaude({
@@ -1361,15 +1409,45 @@ async function learnRepo(
 	});
 	if (!run.ok) return {...proposal, run, problems: [`claude: ${run.error}`]};
 	const answer = parseRepoAnswer(run.result, proposal.profile);
-	if ('errors' in answer) {
+	if (!('errors' in answer))
+		return {...proposal, run, learned: answer.values, notes: answer.notes};
+	const problems = answer.errors.map(error => `claude's answer: ${error}`);
+	if (!answer.notJson) return {...proposal, run, problems};
+
+	const saved = saveUnreadAnswer(
+		proposal.repo.name,
+		run.result,
+		options.env,
+		options.now?.() ?? new Date(),
+	);
+	const repair = await runClaude({
+		prompt: repairPrompt(answer.errors[0]!, run.result),
+		tools: [],
+		model: options.model,
+		timeoutMs: options.timeoutMs,
+		env: options.env,
+	});
+	const both =
+		run.costUsd === undefined && repair.costUsd === undefined
+			? run
+			: {...run, costUsd: (run.costUsd ?? 0) + (repair.costUsd ?? 0)};
+	const repaired = repair.ok
+		? parseRepoAnswer(repair.result, proposal.profile)
+		: undefined;
+	if (repaired && !('errors' in repaired)) {
 		return {
 			...proposal,
-			run,
-			problems: answer.errors.map(error => `claude's answer: ${error}`),
+			run: both,
+			learned: repaired.values,
+			notes: [
+				...repaired.notes,
+				'The first answer was not valid JSON, so a second claude fixed it.',
+			],
 		};
 	}
 
-	return {...proposal, run, learned: answer.values, notes: answer.notes};
+	if (saved) problems[0] = `${problems[0]!} (the answer is in ${saved})`;
+	return {...proposal, run: both, problems};
 }
 
 const SUMMARY_PREFIXES = 20;
@@ -1590,6 +1668,7 @@ export async function runSetupCommand(
 					model: options.model,
 					timeoutMs: deps.repoTimeoutMs ?? REPO_TIMEOUT_MS,
 					env: deps.env,
+					now: deps.now,
 				});
 				deps.out(
 					`  ${result.repo.name}: ${

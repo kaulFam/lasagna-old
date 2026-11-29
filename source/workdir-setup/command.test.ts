@@ -13,9 +13,10 @@ import {runSetupCommand, type SetupCommandDeps} from './command.ts';
 // A `claude` on PATH. The tool check is the run without --add-dir; it reports
 // the Atlassian read tools. A repo run answers with the values in the file
 // named by FAKE_CLAUDE_ANSWERS for that repo, keyed by the added directory's
-// name, or with FAKE_CLAUDE_MODE's failure.
+// name, or with FAKE_CLAUDE_MODE's failure. A run asked to fix a reply's JSON
+// answers with FAKE_CLAUDE_REPAIR, or with more text that is not JSON.
 const FAKE_CLAUDE = `#!/bin/bash
-cat > /dev/null
+prompt=$(cat)
 echo "$PWD" >> "$FAKE_CLAUDE_CALLS"
 add_dir=""
 while [[ $# -gt 0 ]]; do
@@ -24,6 +25,10 @@ while [[ $# -gt 0 ]]; do
 done
 init='{"type":"system","subtype":"init","tools":["Read","Grep","mcp__claude_ai_Atlassian__getJiraIssue","mcp__claude_ai_Atlassian__searchJiraIssuesUsingJql"],"mcp_servers":[{"name":"claude.ai Atlassian","status":"connected"}]}'
 echo "$init"
+if [[ "$prompt" == *"does not parse"* ]]; then
+  jq -cn --arg a "\${FAKE_CLAUDE_REPAIR:-Still no JSON.}" '{type:"result",subtype:"success",is_error:false,result:$a,total_cost_usd:0.01}'
+  exit 0
+fi
 if [[ -z "$add_dir" ]]; then
   echo '{"type":"result","subtype":"success","is_error":false,"result":"Read, Grep, mcp__claude_ai_Atlassian__getJiraIssue","total_cost_usd":0.01}'
   exit 0
@@ -265,20 +270,48 @@ describe('lasagna setup', () => {
 		expect(asked).toStrictEqual([]);
 	});
 
-	test('an answer that is not JSON is reported and leaves the repo as it was', async () => {
-		const {run, workdirYml} = setup({}, {FAKE_CLAUDE_MODE: 'invalid'});
+	test('an answer that is not JSON, and still not JSON once claude is asked to fix it, is kept and leaves the repo as it was', async () => {
+		const {run, workdirYml, home} = setup({}, {FAKE_CLAUDE_MODE: 'invalid'});
 
-		const {exit, out, err} = await run(['--yes', '--repo', 'api']);
+		const {exit, out, err} = await run(['--yes', '--repo', 'api'], {
+			now: () => new Date('2026-11-29T10:00:00Z'),
+		});
 
 		// 3: some repos were reported and left as they were.
 		expect(exit).toBe(3);
-		expect(`${out}\n${err}`).toContain('not JSON');
+		const saved = path.join(
+			home,
+			'.lasagna',
+			'logs',
+			'setup-api-2026-11-29T10-00-00.000Z.txt',
+		);
+		expect(`${out}\n${err}`).toContain(`not JSON`);
+		expect(`${out}\n${err}`).toContain(`the answer is in ${saved}`);
+		expect(fs.readFileSync(saved, 'utf8')).toBe('I could not decide.');
 		expect(
 			fs.existsSync(workdirYml)
 				? (parse(fs.readFileSync(workdirYml, 'utf8')) as any)?.repos?.api
 						?.inferred?.config?.team_prefix
 				: undefined,
 		).toBeUndefined();
+	});
+
+	test('an answer that is not JSON is written once a second claude fixes its JSON, with a note', async () => {
+		const {run, written} = setup(
+			{},
+			{
+				FAKE_CLAUDE_MODE: 'invalid',
+				FAKE_CLAUDE_REPAIR: JSON.stringify({
+					values: [value('team_prefix', 'API')],
+				}),
+			},
+		);
+
+		const {exit, out, err} = await run(['--yes', '--repo', 'api']);
+
+		expect(exit, err).toBe(0);
+		expect(written().repos.api.inferred.config.team_prefix).toBe('API');
+		expect(out).toContain('a second claude fixed it');
 	});
 
 	test('a claude that hangs is given up on and named', async () => {

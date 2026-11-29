@@ -246,15 +246,18 @@ export type RepoAnswer = {values: InferredValue[]; notes: string[]};
 export function parseRepoAnswer(
 	text: string,
 	profile: string,
-): RepoAnswer | {errors: string[]} {
+): RepoAnswer | {errors: string[]; notJson?: true} {
 	let answer: unknown;
 	try {
 		answer = answerObject(text);
 	} catch (error) {
+		// Marked apart from the shape errors: only this one is worth a second
+		// claude that fixes the JSON, since the content may be right.
 		return {
 			errors: [
 				`the answer is not JSON: ${error instanceof Error ? error.message : String(error)}`,
 			],
+			notJson: true,
 		};
 	}
 
