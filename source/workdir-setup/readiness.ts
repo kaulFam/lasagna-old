@@ -1,10 +1,14 @@
 // What a work dir needs before its rail can open spaces: the CLIs of its
-// issue trackers and VCS hosts, logged in, and the tools Lasagna itself runs.
+// issue trackers and VCS hosts, logged in, the tools Lasagna itself runs, and
+// a trusted mise config in each repo that has one: idow and its helpers run
+// in the repo, where an untrusted config stops every tool mise provides.
 // A work dir's spaces have no companion pane for now (companion-mode.ts), so
 // no companion program is checked. `lasagna setup` checks them once it is done,
 // says how to fix each one, and offers to run the logins it can.
 
 import {spawn} from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import {MIN_TMUX_VERSION, tmuxVersionTooOld} from '../tmux-version.ts';
 import {isRecord} from './answer.ts';
 
@@ -16,7 +20,11 @@ export type ReadinessDeps = {
 	/** The path of `name` on PATH, or null. */
 	which: (name: string) => string | null;
 	/** Run a command and capture what it prints. */
-	run: (command: string, args: string[]) => Promise<CommandResult>;
+	run: (
+		command: string,
+		args: string[],
+		cwd?: string,
+	) => Promise<CommandResult>;
 	/**
 	 * Run a command in the user's terminal. `input` is written to its stdin
 	 * instead of the terminal's. Resolves to its exit code.
@@ -25,6 +33,7 @@ export type ReadinessDeps = {
 		command: string,
 		args: string[],
 		input?: string,
+		cwd?: string,
 	) => Promise<number>;
 };
 
@@ -35,6 +44,8 @@ export type ConfigUse = {
 	config: Record<string, unknown>;
 	/** The repo's origin URL, for the VCS host it is pushed to. */
 	originUrl?: string | undefined;
+	/** The repo's main checkout, where its own files (a mise config) are. */
+	path?: string | undefined;
 	/** False for the work dir's own config: it has no checkout of its own. */
 	checkout: boolean;
 };
@@ -46,6 +57,12 @@ type Login = {
 	args: string[];
 	/** Written to the login's stdin, never printed. */
 	input?: string;
+	/** Where it runs; the current directory when unset. */
+	cwd?: string;
+	/** The question, when it is not "Log in to <service> now?". */
+	question?: string;
+	/** What a check that passes after it says: "logged in" when unset. */
+	done?: string;
 };
 
 export type Check = {
@@ -266,6 +283,47 @@ async function checkProgram(
 	};
 }
 
+/** The files mise reads its config from, in a repo's root. */
+const MISE_CONFIG_FILES = [
+	'.mise.toml',
+	'mise.toml',
+	'.tool-versions',
+	path.join('.config', 'mise.toml'),
+	path.join('mise', 'config.toml'),
+];
+
+export function hasMiseConfig(repoPath: string): boolean {
+	return MISE_CONFIG_FILES.some(file =>
+		fs.existsSync(path.join(repoPath, file)),
+	);
+}
+
+async function checkMiseTrust(
+	repo: string,
+	repoPath: string,
+	deps: ReadinessDeps,
+): Promise<Check> {
+	const label = `mise config (${repo})`;
+	const recheck = async () => checkMiseTrust(repo, repoPath, deps);
+	const {stdout} = await deps.run('mise', ['trust', '--show'], repoPath);
+	if (!/:\s*untrusted\s*$/m.test(stdout)) return {label, ok: true, recheck};
+	return {
+		label,
+		ok: false,
+		problem: 'not trusted, so no tool mise provides runs in it',
+		fix: `cd ${repoPath} && mise trust`,
+		login: {
+			service: `${repo}'s mise config`,
+			command: 'mise',
+			args: ['trust'],
+			cwd: repoPath,
+			question: `Trust ${repo}'s mise config now?`,
+			done: 'trusted',
+		},
+		recheck,
+	};
+}
+
 async function checkTmux(deps: ReadinessDeps): Promise<Check> {
 	const floor = `${MIN_TMUX_VERSION.major}.${MIN_TMUX_VERSION.minor}`;
 	const label = `tmux ${floor} or newer`;
@@ -313,6 +371,11 @@ export async function checkReadiness(
 		...[...hosts.values()].map(async ({value, repos}) =>
 			checkVcs(value, repos, deps),
 		),
+		...(deps.which('mise')
+			? uses
+					.filter(use => use.checkout && use.path && hasMiseConfig(use.path))
+					.map(async use => checkMiseTrust(use.repo, use.path!, deps))
+			: []),
 		checkTmux(deps),
 		checkProgram('jq', 'used by idow', deps),
 		checkProgram('yq', 'used by idow', deps),
@@ -322,7 +385,10 @@ export async function checkReadiness(
 export function formatReadiness(checks: Check[]): string {
 	const failed = checks.filter(check => !check.ok);
 	if (failed.length === 0) {
-		return `\nReady: ${checks.map(check => check.label.replace(/ \(.*$/, '')).join(', ')}.`;
+		const ready = new Set(
+			checks.map(check => check.label.replace(/ \(.*$/, '')),
+		);
+		return `\nReady: ${[...ready].join(', ')}.`;
 	}
 
 	return [
@@ -357,17 +423,19 @@ export async function offerLogins(
 		}
 
 		const {login} = check;
-		const reply = await io.ask(`\nLog in to ${login.service} now? [y/N] `);
+		const reply = await io.ask(
+			`\n${login.question ?? `Log in to ${login.service} now?`} [y/N] `,
+		);
 		if (reply.trim().toLowerCase() !== 'y') {
 			after.push(check);
 			continue;
 		}
 
-		await deps.runInTerminal(login.command, login.args, login.input);
+		await deps.runInTerminal(login.command, login.args, login.input, login.cwd);
 		const again = await check.recheck();
 		io.out(
 			again.ok
-				? `  ✓ ${again.label}: logged in`
+				? `  ✓ ${again.label}: ${login.done ?? 'logged in'}`
 				: `  ✗ ${again.label}: still ${again.problem ?? 'failing'}`,
 		);
 		after.push(again);
@@ -382,10 +450,11 @@ export function defaultReadinessDeps(env: NodeJS.ProcessEnv): ReadinessDeps {
 		env,
 		platform: process.platform,
 		which,
-		async run(command, args) {
+		async run(command, args, cwd) {
 			return new Promise(resolve => {
 				const child = spawn(command, args, {
 					env,
+					...(cwd ? {cwd} : {}),
 					stdio: ['ignore', 'pipe', 'pipe'],
 				});
 				let stdout = '';
@@ -404,10 +473,11 @@ export function defaultReadinessDeps(env: NodeJS.ProcessEnv): ReadinessDeps {
 				});
 			});
 		},
-		async runInTerminal(command, args, input) {
+		async runInTerminal(command, args, input, cwd) {
 			return new Promise(resolve => {
 				const child = spawn(command, args, {
 					env,
+					...(cwd ? {cwd} : {}),
 					stdio: [
 						input === undefined ? 'inherit' : 'pipe',
 						'inherit',

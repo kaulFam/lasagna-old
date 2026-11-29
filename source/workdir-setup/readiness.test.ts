@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {test, expect} from 'bun:test';
 import {
 	checkReadiness,
@@ -24,25 +27,44 @@ function machine(
 	options: {
 		missing?: string[];
 		loggedOut?: string[];
+		/** Repo checkouts whose mise config is not trusted yet. */
+		untrusted?: string[];
 		env?: NodeJS.ProcessEnv;
 	} = {},
 ) {
 	const loggedOut = new Set(options.loggedOut);
-	const runs: Array<{command: string; args: string[]; input?: string}> = [];
+	const untrusted = new Set(options.untrusted);
+	const runs: Array<{
+		command: string;
+		args: string[];
+		input?: string;
+		cwd?: string;
+	}> = [];
 	const deps: ReadinessDeps = {
 		env: options.env ?? {},
 		platform: 'darwin',
 		which: name => (options.missing?.includes(name) ? null : `/bin/${name}`),
-		async run(command) {
+		async run(command, _args, cwd) {
+			if (command === 'mise') {
+				const state = untrusted.has(cwd ?? '') ? 'untrusted' : 'trusted';
+				return {code: 0, stdout: `${cwd ?? ''}: ${state}\n`, stderr: ''};
+			}
+
 			if (command === 'tmux')
 				return {code: 0, stdout: 'tmux 3.6a\n', stderr: ''};
 			return loggedOut.has(command)
 				? {code: 1, stdout: '', stderr: 'unauthorized'}
 				: {code: 0, stdout: '', stderr: ''};
 		},
-		async runInTerminal(command, args, input) {
-			runs.push({command, args, ...(input === undefined ? {} : {input})});
+		async runInTerminal(command, args, input, cwd) {
+			runs.push({
+				command,
+				args,
+				...(input === undefined ? {} : {input}),
+				...(cwd === undefined ? {} : {cwd}),
+			});
 			loggedOut.delete(command);
+			if (command === 'mise') untrusted.delete(cwd ?? '');
 			return 0;
 		},
 	};
@@ -115,4 +137,47 @@ test('an accepted login runs with the token on stdin, and is checked again', asy
 	expect(after.every(check => check.ok)).toBe(true);
 	expect(out.join('\n')).toContain('✓ acli (jira, for api): logged in');
 	expect(out.join('\n')).not.toContain('secret');
+});
+
+function checkoutWithMise(): string {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'readiness-mise-'));
+	fs.writeFileSync(path.join(dir, '.mise.toml'), '[tools]\n');
+	return dir;
+}
+
+test('a repo whose mise config is not trusted is listed with the command that trusts it', async () => {
+	const checkout = checkoutWithMise();
+	const {deps} = machine({untrusted: [checkout]});
+
+	const text = formatReadiness(
+		await checkReadiness([{...repo(), path: checkout}], deps),
+	);
+
+	expect(text).toContain('✗ mise config (api): not trusted');
+	expect(text).toContain(`cd ${checkout} && mise trust`);
+	fs.rmSync(checkout, {recursive: true, force: true});
+});
+
+test('an accepted offer trusts the mise config in the repo, and checks it again', async () => {
+	const checkout = checkoutWithMise();
+	const {deps, runs} = machine({untrusted: [checkout]});
+	const questions: string[] = [];
+	const out: string[] = [];
+	const checks = await checkReadiness([{...repo(), path: checkout}], deps);
+
+	const after = await offerLogins(checks, deps, {
+		async ask(question) {
+			questions.push(question);
+			return 'y';
+		},
+		out: text => out.push(text),
+	});
+
+	expect(questions.join('')).toContain("Trust api's mise config now? [y/N]");
+	expect(runs).toStrictEqual([
+		{command: 'mise', args: ['trust'], cwd: checkout},
+	]);
+	expect(after.every(check => check.ok)).toBe(true);
+	expect(out.join('\n')).toContain('✓ mise config (api): trusted');
+	fs.rmSync(checkout, {recursive: true, force: true});
 });

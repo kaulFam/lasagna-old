@@ -1204,6 +1204,7 @@ function configUses(
 					repo: repo.name,
 					config,
 					originUrl: repo.originUrl ?? undefined,
+					path: repo.path,
 					checkout: true,
 				});
 			}
