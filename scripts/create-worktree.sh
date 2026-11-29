@@ -3,6 +3,11 @@
 # create-worktree.sh - Create a git worktree for an issue
 #
 # Usage: create-worktree.sh --issue-key <STA-XXX> --project-key <project-key> --worktree <path>
+#        create-worktree.sh --check
+#
+# --check makes nothing: it exits non-zero, with the reason, when no worktree
+# could be made in this repo. idow runs it before creating a new issue, so a
+# repo that cannot take a space leaves no issue behind.
 #
 # Creates a git worktree at --worktree, the path idow got from
 # `lasagna --internal-state worktree-path`, from the repository root.
@@ -22,6 +27,7 @@ MAIN_REPO="${MAIN_REPO:-${LASAGNA_MAIN_REPO_ROOT:-${LASAGNA_PROJECT_ROOT:-$(git 
 ISSUE_KEY=""
 PROJECT_KEY=""
 WORKTREE_PATH=""
+CHECK_ONLY=false
 
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -37,6 +43,10 @@ while [[ $# -gt 0 ]]; do
             WORKTREE_PATH="$2"
             shift 2
             ;;
+        --check)
+            CHECK_ONLY=true
+            shift
+            ;;
         --help|-h)
             echo "Usage: create-worktree.sh --issue-key <STA-XXX> --project-key <project-key> --worktree <path>"
             echo ""
@@ -50,23 +60,27 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-if [[ -z "$ISSUE_KEY" ]]; then
-    echo "Error: --issue-key is required" >&2
-    exit 1
-fi
+# --check needs none of these; it is answered below, once the helpers are
+# defined.
+if [[ "$CHECK_ONLY" != true ]]; then
+    if [[ -z "$ISSUE_KEY" ]]; then
+        echo "Error: --issue-key is required" >&2
+        exit 1
+    fi
 
-if [[ -z "$PROJECT_KEY" ]]; then
-    echo "Error: --project-key is required" >&2
-    exit 1
-fi
+    if [[ -z "$PROJECT_KEY" ]]; then
+        echo "Error: --project-key is required" >&2
+        exit 1
+    fi
 
-if [[ -z "$WORKTREE_PATH" ]]; then
-    echo "Error: --worktree is required" >&2
-    exit 1
-fi
+    if [[ -z "$WORKTREE_PATH" ]]; then
+        echo "Error: --worktree is required" >&2
+        exit 1
+    fi
 
-# Create parent directory if needed
-mkdir -p "$(dirname "$WORKTREE_PATH")"
+    # Create parent directory if needed
+    mkdir -p "$(dirname "$WORKTREE_PATH")"
+fi
 
 log() {
     echo "[create-worktree] $*" >&2
@@ -138,6 +152,16 @@ add_worktree() {
         git worktree add "$@"
     fi
 }
+
+# What a new worktree needs of the repo, checked without making anything.
+if [[ "$CHECK_ONLY" == true ]]; then
+    if ! git -C "$MAIN_REPO" rev-parse --git-dir >/dev/null 2>&1; then
+        echo "Error: $MAIN_REPO is not a git checkout" >&2
+        exit 1
+    fi
+    check_git_crypt_unlocked
+    exit 0
+fi
 
 # Create worktree if it doesn't exist
 if [[ ! -d "$WORKTREE_PATH" ]]; then

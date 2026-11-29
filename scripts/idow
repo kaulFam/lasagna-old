@@ -59,9 +59,17 @@ log() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] [${ISSUE_KEY:-startup}] $*" | tee -a "$LOG_FILE"
 }
 
+# Set once this run has created an issue, so a later failure says it is
+# still in the tracker instead of leaving it to be found.
+CREATED_ISSUE_KEY=""
+
 error() {
-    echo "Error: $*" >&2
-    log "Error: $*"
+    local message="$*"
+    if [[ -n "$CREATED_ISSUE_KEY" ]]; then
+        message="$message (created $CREATED_ISSUE_KEY before this failed; it is still in ${TRACKER_PROVIDER:-the tracker})"
+    fi
+    echo "Error: $message" >&2
+    log "Error: $message"
     exit 1
 }
 
@@ -729,6 +737,13 @@ log "Profile: $SELECTED_PROFILE, vars:$PROFILE_VAR_KEYS"
 print_step 2 "Setting up issue ($TRACKER_PROVIDER)..."
 
 if [[ "$IS_NEW_ISSUE" == true ]]; then
+    # A repo that cannot take a worktree (its main checkout locked with
+    # git-crypt, say) is found out before an issue is made for it.
+    if [[ -z "$WORKTREE_ONLY" ]]; then
+        PREFLIGHT_REASON=$("$SCRIPT_DIR/create-worktree.sh" --check 2>&1 >/dev/null) ||
+            error "${PREFLIGHT_REASON#Error: }"
+    fi
+
     # Derive title
     print_step 3 "Generating issue title..."
     TITLE=$("$SCRIPT_DIR/derive-title.sh" "$DESCRIPTION") || error "Failed to derive title"
@@ -746,6 +761,7 @@ if [[ "$IS_NEW_ISSUE" == true ]]; then
     # The matched profile's tracker_projects[0] is auto-applied as the Linear
     # project (STA-959). When the profile has no tracker_projects, the issue
     # is created unassigned.
+    CREATED_ISSUE_KEY="$ISSUE_KEY"
     print_success "Created issue: $ISSUE_KEY"
 else
     # Fetch existing issue via provider

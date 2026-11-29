@@ -6,7 +6,7 @@ import {test, expect} from 'bun:test';
 import {rejectionOf} from '../test/helpers/thrown.ts';
 import {parse, stringify} from 'yaml';
 import {sqliteRun} from '../test/helpers/state.ts';
-import {setup} from '../test/helpers/idow-fixture.ts';
+import {setup, writeScript} from '../test/helpers/idow-fixture.ts';
 
 test('setup leaves merging config to the binary and does not resolve the terminal', async () => {
 	const fixture = setup();
@@ -119,6 +119,44 @@ test('a bad claude config fails before the issue is created', async () => {
 			path.join(fixture.home, '.lasagna', 'repos', 'main checkout'),
 		),
 	).toBe(false);
+});
+
+test('a repo that cannot take a worktree is refused before an issue is created', async () => {
+	const fixture = setup();
+	const scripts = path.join(path.dirname(fixture.bin), 'scripts');
+	const created = path.join(path.dirname(fixture.bin), 'issues-created');
+	// The tracker's CLI records each call; its stub answers any of them.
+	writeScript(
+		path.join(fixture.bin, 'bd'),
+		`printf '%s\\n' "$*" >> ${JSON.stringify(created)}
+printf '%s\\n' '{"id":"test-abc","title":"Test issue","description":""}'`,
+	);
+	writeScript(
+		path.join(scripts, 'create-worktree.sh'),
+		`echo "Error: main checkout uses git-crypt and its main checkout is locked; run git-crypt unlock there" >&2
+exit 1`,
+	);
+	const error = await rejectionOf(
+		fixture.run({input: 'Make workspace startup faster'}),
+	);
+	expect(error.message).toContain('its main checkout is locked');
+	const calls = fs.existsSync(created) ? fs.readFileSync(created, 'utf8') : '';
+	expect(calls).not.toContain('create');
+});
+
+test('a failure after the issue is created names the issue', async () => {
+	const fixture = setup();
+	writeScript(
+		path.join(path.dirname(fixture.bin), 'scripts', 'create-worktree.sh'),
+		`[[ "$1" == --check ]] && exit 0
+exit 1`,
+	);
+	const error = await rejectionOf(
+		fixture.run({input: 'Make workspace startup faster'}),
+	);
+	expect(error.message).toContain(
+		'Failed to create worktree (created test-abc before this failed; it is still in',
+	);
 });
 
 test('batched commands preserve order, multiline strings and command stdin', async () => {

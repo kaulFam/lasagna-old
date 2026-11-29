@@ -122,7 +122,8 @@ exec "$IDOW_TEST_YQ" "$@"`,
 	);
 	writeScript(
 		path.join(scripts, 'create-worktree.sh'),
-		`while [[ "$1" != --worktree ]]; do shift; done
+		`[[ "$1" == --check ]] && exit 0
+while [[ "$1" != --worktree ]]; do shift; done
 mkdir -p "$2"
 jq -n --arg worktree_path "$2" '{worktree_path: $worktree_path}'`,
 	);
