@@ -1,4 +1,4 @@
-// Which repos a ticket prefix is worked on in, as `lasagna scan` last
+// Which repos a ticket prefix is worked on in, as `lasagna setup` last
 // found: `<workdir>/.lasagna/scan.json`. The new-space dialog reads it to
 // suggest a repo for an issue key. It is a suggestion and nothing more, so a
 // file that is missing, from another version, or not what scan writes means

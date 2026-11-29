@@ -24,8 +24,7 @@ Where Pappardelle is one wide noodle, Lasagna stacks many layers. This fork is w
 For a directory full of repos:
 
 ```bash
-lasagna scan  ~/code/work      # find the repos and the ticket prefixes each one works on
-lasagna setup ~/code/work      # learn each repo's defaults with Claude, ask you, write .lasagna/workdir.yml
+lasagna setup ~/code/work      # find the repos, learn each one's defaults with Claude, ask you, write .lasagna/workdir.yml
 cd ~/code/work && lasagna      # one rail for all of them
 ```
 
@@ -448,11 +447,11 @@ Press `z` on a workspace and your phone buzzes with a notification — tap it an
 
 Pappardelle is designed for single-repo workflows, but (experimentally) you can extend it to orchestrate changes across multiple repositories using a parent (pappa) repo.
 
-### Setting up a work dir: `lasagna scan` and `lasagna setup`
+### Setting up a work dir: `lasagna setup`
 
-`lasagna scan [dir]` finds the git checkouts in a directory (two levels deep; `--depth` changes it) and skips worktrees, bare repos and checkouts nested inside others. For each repo it reads the ticket keys in branch names, recent commit subjects and, when `gh` can reach the repo, PR titles, and counts each prefix. Prefixes seen only in commit text (`UTF-8`, `SHA-256`) are dropped. It prints the repos and a prefix map (each prefix's repos by share, and the default repo, which follows your own local branches) and writes `<dir>/.lasagna/scan.json`. It never changes a repo. `--dry-run` writes nothing; `--json` prints the result.
+`lasagna setup [dir]` first finds the git checkouts in the directory (two levels deep; `--depth` changes it), skipping worktrees, bare repos and checkouts nested inside others. For each repo it reads the ticket keys in branch names, recent commit subjects and, when `gh` can reach the repo, PR titles, and counts each prefix. Prefixes seen only in commit text (`UTF-8`, `SHA-256`) are dropped. Which repos each prefix is worked on in, and its default repo (where your own local branches with it are), go to `<dir>/.lasagna/scan.json`. This part never changes a repo.
 
-`lasagna setup [dir]` runs scan, then works out each repo's config:
+Then it works out each repo's config:
 
 - One headless `claude -p` per repo, four at a time, reads the repo's `CLAUDE.md`, `AGENTS.md` and README. It runs from a scratch directory under `~/.cache/lasagna-setup` with the repo added read-only, so the repo's own Claude hooks don't run, and it may only read files and Jira. When Claude has the Atlassian tools (or `acli` is logged in), it checks the prefixes against Jira; otherwise they come from the scan alone, and setup says so.
 - What it can set: `team_prefix`, `issue_tracker`, `post_workspace_init` steps for a fresh worktree, and on the repo's profile `display_name`, `keywords`, `tracker_projects`, `vcs.label` and the `PR_TEMPLATE` / `PR_TITLE_FORMAT` vars. Every value carries its source (a file and line, a Jira query, a scan count) and a confidence. A value it can't stand behind is left out with a note rather than costing the repo the rest.
@@ -500,7 +499,7 @@ Start `lasagna` at the work dir's root (or anywhere in it outside its configured
 - Every repo's spaces follow, grouped by repo. `t` groups them by ticket instead, so a ticket with a space in two repos reads as one. Each row carries a short tag for its repo.
 - `n` opens the usual dialog, for one repo: the one the selected space is in, else the one you last made a space in. Type an issue key and the dialog moves to the repo that key's prefix belongs in, with that repo's profiles. `Tab` lists every repo, the ones the prefix is worked on in first; `Space` ticks several. When a prefix is worked on in more than one repo, `Enter` shows that list first, on the suggested repo, and `Enter` again confirms it.
 
-Which repo a prefix belongs in comes from `<work dir>/.lasagna/scan.json`, when `lasagna scan` has written one: each prefix's repos by their share of its keys, and its default repo. In a work dir never scanned, a repo whose own config names the prefix (`team_prefix`, or a profile's `team_prefix` or `tracker_projects`) is suggested.
+Which repo a prefix belongs in comes from `<work dir>/.lasagna/scan.json`, which `lasagna setup` writes: each prefix's repos by their share of its keys, and its default repo. In a work dir setup has not been run on, a repo whose own config names the prefix (`team_prefix`, or a profile's `team_prefix` or `tracker_projects`) is suggested.
 
 Started inside a configured repo, Lasagna shows that repo alone, as before. Issue watchlists are not polled on a work dir's rail.
 

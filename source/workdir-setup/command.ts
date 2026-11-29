@@ -65,12 +65,20 @@ export const SETUP_HELP = `
 
 	Learns each repo's defaults in a work dir and writes them, once you
 	approve, to <dir>/.lasagna/workdir.yml as repos.<name>.inferred. dir
-	defaults as for lasagna scan.
+	defaults to the nearest work dir above the working directory (one
+	holding .lasagna/workdir.yml), else the working directory.
 
-	It runs scan first. Then one short claude -p reports which Jira tools
-	Claude has: the Atlassian tools, else acli, else none. Then one claude -p
-	per repo, four at a time, reads the repo's CLAUDE.md, AGENTS.md and README
-	and checks the scan's ticket prefixes against Jira. Each starts in an
+	It first finds the repos, down to --depth levels (default 2), skipping
+	worktrees, bare repos, nested checkouts, node_modules and hidden
+	directories. For each it counts the ticket keys its branch names, recent
+	commit subjects and PR titles name, and writes which repos each ticket
+	prefix is worked on in to <dir>/.lasagna/scan.json, which the new-space
+	dialog reads to pick a key's repo.
+
+	Then one short claude -p reports which Jira tools Claude has: the
+	Atlassian tools, else acli, else none. Then one claude -p per repo, four
+	at a time, reads the repo's CLAUDE.md, AGENTS.md and README and checks
+	those ticket prefixes against Jira. Each starts in an
 	empty scratch directory with the repo added read-only, so the repo's own
 	Claude hooks don't run, and may only read files and Jira.
 
@@ -95,11 +103,11 @@ export const SETUP_HELP = `
 
 	Options
 	  --repo <name>    Learn one repo only
-	  --no-claude      Run no Claude: write defaults from the scan alone
+	  --no-claude      Run no Claude: write defaults from the repos' history alone
 	  --yes            Don't ask: accept the high-confidence values only
 	  --dry-run        Print the proposal and write nothing, scan.json included
 	  --model <model>  Passed to claude as --model
-	  --depth N        As for scan
+	  --depth N        How many levels below dir to look for repos (default 2)
 
 	Exit codes
 	  0  Done, or nothing to change, or you declined
@@ -1698,7 +1706,8 @@ export async function runSetupCommand(
 				...(own ? {ownConfig: own.file} : {}),
 				defaults: scanDefaults(repo, profile, own, deps.env),
 				learned: [],
-				notes: [],
+				// What scan could not read, such as a failed gh pr list.
+				notes: repo.errors.map(error => `While reading its history: ${error}`),
 				problems: clashes.has(repo.name)
 					? [
 							`${clashes.get(repo.name)} checkouts are named ${repo.name}, and config is kept by name`,

@@ -281,7 +281,7 @@ try {
 		has(lines, 'api-server (2)'),
 	);
 
-	// What `lasagna scan` leaves: B2B is worked on in both repos, and new
+	// What `lasagna setup` leaves: B2B is worked on in both repos, and new
 	// B2B spaces go in web-app, which has the smaller share.
 	writeFileSync(
 		path.join(work, '.lasagna', 'scan.json'),

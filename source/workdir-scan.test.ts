@@ -9,18 +9,15 @@ import {
 	writeExecutable,
 } from '../test/helpers/scan-fixture.ts';
 import {
-	WORKDIR_SCAN_FILE,
 	buildPrefixMap,
 	collectTicketEvidence,
 	extractTicketKeys,
 	findCheckouts,
-	formatScan,
 	leadingTicketKeys,
-	runScanCommand,
+	resolveWorkdirArgument,
 	scanWorkdir,
 	topLanguages,
 	type PrefixEvidence,
-	type ScanResult,
 } from './workdir-scan.ts';
 
 describe('ticket keys', () => {
@@ -503,106 +500,18 @@ describe('scanning a work dir', () => {
 				paths: [path.join(work, 'a', 'api'), path.join(work, 'b', 'api')],
 			},
 		]);
-		expect(formatScan(scan)).toContain('Name clash: 2 repos are named api');
 	});
 });
 
-describe('lasagna scan', () => {
-	function run(argv: string[], cwd: string, env: NodeJS.ProcessEnv) {
-		const out: string[] = [];
-		const err: string[] = [];
-		const exit = runScanCommand(argv, {
-			cwd,
-			env,
-			out: text => out.push(text),
-			err: text => err.push(text),
-		});
-		return {exit, out, err};
-	}
+test('the directory defaults to the work dir above, else where it stands', () => {
+	const fixture = workdirFixture();
+	const api = path.join(fixture.work, 'api');
+	expect(resolveWorkdirArgument(undefined, api, fixture.env)).toBe(api);
+	expect(resolveWorkdirArgument('..', api, fixture.env)).toBe(fixture.work);
 
-	test('prints the table and writes scan.json', async () => {
-		const fixture = workdirFixture();
-		const {exit, out, err} = run([fixture.work], fixture.root, fixture.env);
-		expect(await exit).toBe(0);
-		expect(err).toStrictEqual([]);
-		const file = path.join(fixture.work, WORKDIR_SCAN_FILE);
-		const written = JSON.parse(fs.readFileSync(file, 'utf8')) as ScanResult;
-		expect(written.repos.map(repo => repo.name)).toStrictEqual([
-			'api',
-			'tool',
-			'web',
-		]);
-
-		const table = out.join('\n');
-		expect(table).toContain(`${fixture.work}: 3 repos (depth 2)`);
-		expect(table).toMatch(
-			/^api +main +TypeScript 43%, Markdown 29%, Python 14%, YAML 14% +\.pappardelle\.yml CLAUDE\.md README +PLAT 3, B2B 2, OPS 1$/m,
-		);
-		expect(table).toMatch(
-			/^PLAT +4 +api +api 0\.75, web 0\.25 +api 0\.67, web 0\.33$/m,
-		);
-		expect(table).toMatch(
-			/^Dropped, in no branch name and opening no PR title: SHA 2, /m,
-		);
-		expect(table).toContain(
-			'Skipped: 1 hidden directory, 1 checkout inside another checkout, 1 worktree (.git is a file), 1 symlink, 1 bare repo, 1 node_modules',
-		);
-		expect(table).toContain('  group/tool: gh pr list failed: HTTP 404');
-		expect(table).toContain(`Wrote ${file}`);
-	});
-
-	test('--dry-run writes nothing and --json prints the scan', async () => {
-		const fixture = workdirFixture();
-		const {exit, out} = run(
-			[fixture.work, '--dry-run', '--json', '--depth', '1'],
-			fixture.root,
-			fixture.env,
-		);
-		expect(await exit).toBe(0);
-		expect(fs.existsSync(path.join(fixture.work, '.lasagna'))).toBe(false);
-		expect(out).toHaveLength(1);
-		const scan = JSON.parse(out[0]!) as ScanResult;
-		expect(scan).toMatchObject({version: 1, workdir: fixture.work, depth: 1});
-		expect(scan.repos.map(repo => repo.name)).toStrictEqual(['api', 'web']);
-	});
-
-	test('with no directory it scans the work dir above, else where it stands', async () => {
-		const fixture = workdirFixture();
-		const api = path.join(fixture.work, 'api');
-		const alone = run(['--dry-run', '--json'], api, fixture.env);
-		expect(await alone.exit).toBe(0);
-		expect(JSON.parse(alone.out[0]!)).toMatchObject({workdir: api});
-
-		fs.mkdirSync(path.join(fixture.work, '.lasagna'));
-		fs.writeFileSync(path.join(fixture.work, '.lasagna', 'workdir.yml'), '');
-		const inWorkdir = run(['--dry-run', '--json'], api, fixture.env);
-		expect(await inWorkdir.exit).toBe(0);
-		expect(JSON.parse(inWorkdir.out[0]!)).toMatchObject({
-			workdir: fixture.work,
-		});
-	});
-
-	test('a bad flag or directory is refused before anything is scanned', async () => {
-		const fixture = workdirFixture();
-		for (const argv of [
-			['--depth', 'two'],
-			['--depth', '-1'],
-			['--yaml'],
-			['a', 'b'],
-		]) {
-			const {exit, out, err} = run(argv, fixture.work, fixture.env);
-			expect(await exit, argv.join(' ')).toBe(2);
-			expect(out).toStrictEqual([]);
-			expect(err.join('\n')).toContain('Usage: lasagna scan');
-		}
-
-		const missing = run(['nowhere'], fixture.work, fixture.env);
-		expect(await missing.exit).toBe(1);
-		expect(missing.err.join('\n')).toContain('nowhere is not a directory');
-		expect(fixture.ghCalls()).toStrictEqual([]);
-
-		const help = run(['--help'], fixture.work, fixture.env);
-		expect(await help.exit).toBe(0);
-		expect(help.out.join('\n')).toContain('lasagna scan [dir]');
-	});
+	fs.mkdirSync(path.join(fixture.work, '.lasagna'));
+	fs.writeFileSync(path.join(fixture.work, '.lasagna', 'workdir.yml'), '');
+	expect(resolveWorkdirArgument(undefined, api, fixture.env)).toBe(
+		fixture.work,
+	);
 });

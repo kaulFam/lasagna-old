@@ -8,7 +8,7 @@ import {
 	readScanSuggestions,
 } from './scan-suggestions.ts';
 
-// What `lasagna scan` writes, cut down to two prefixes.
+// What `lasagna setup` writes, cut down to two prefixes.
 const scan = {
 	version: 1,
 	workdir: '/work',

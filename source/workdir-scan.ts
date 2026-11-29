@@ -1,12 +1,12 @@
-// `lasagna scan [dir]`: what a work dir holds, found without an agent.
-// It finds the checkouts, reads each one's remote, default branch, languages
-// and config files, and counts the ticket keys its branches, commits and PRs
-// name. `setup` starts from this.
+// What a work dir holds, found without an agent: the first step of
+// `lasagna setup`. It finds the checkouts, reads each one's remote, default
+// branch, languages and config files, and counts the ticket keys its
+// branches, commits and PRs name.
 
 import {execFile} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import {parseArgs, promisify} from 'node:util';
+import {promisify} from 'node:util';
 import {remoteProject} from './git-remotes.ts';
 import {pLimit} from './providers/concurrency.ts';
 import {PROJECT_CONFIG_NAME, findWorkdir} from './repo-config-files.ts';
@@ -15,47 +15,6 @@ const execFileAsync = promisify(execFile);
 
 /** Where scan writes its result, relative to the work dir. */
 export const WORKDIR_SCAN_FILE = path.join('.lasagna', 'scan.json');
-
-export const SCAN_USAGE =
-	'Usage: lasagna scan [dir] [--depth N] [--json] [--dry-run]';
-
-export const SCAN_HELP = `
-	Usage
-	  $ lasagna scan [dir] [--depth N] [--json] [--dry-run]
-
-	Finds the repos in a work dir and what their history says about them,
-	without running an agent. dir defaults to the nearest work dir above the
-	working directory (one holding .lasagna/workdir.yml), else the working
-	directory.
-
-	A repo is a directory whose .git is a directory. Worktrees (.git is a
-	file), bare repos, checkouts inside another checkout, node_modules and
-	hidden directories are skipped and counted.
-
-	For each repo it reads the origin URL, the default branch, the main
-	languages, which of .pappardelle.yml, CLAUDE.md, AGENTS.md and a README
-	it has, and the ticket keys (ABC-123) in its branch names, the commit
-	subjects of the last 180 days and its last 200 PRs (when origin is on
-	github.com and gh works). A prefix counts as a ticket prefix when a
-	branch name has it or a PR title opens with it; one found only in prose,
-	like UTF-8 or SHA-256, is dropped. Each prefix then gets the share of its
-	ticket keys found in each repo, and a default repo: where your local
-	branches with the prefix are (when they name three keys or more), else
-	the repo with the largest share.
-
-	Prints a table and writes <dir>/.lasagna/scan.json. A repo or a gh call
-	that fails is reported with the repo, never fatal.
-
-	Options
-	  --depth N   How many levels below dir to look for repos (default 2)
-	  --json      Print the result as JSON instead of the table
-	  --dry-run   Don't write scan.json
-
-	Exit codes
-	  0  Scanned
-	  1  dir can't be read, or scan.json can't be written
-	  2  Usage
-`;
 
 const DEFAULT_DEPTH = 2;
 const COMMIT_WINDOW_DAYS = 180;
@@ -355,27 +314,6 @@ export type SkipReason =
 	| 'symlink'
 	| 'invalid_name'
 	| 'unreadable';
-
-/** Each reason as the table names it, for one and for several. */
-const SKIP_REASON_LABELS: Record<SkipReason, [string, string]> = {
-	worktree: ['worktree (.git is a file)', 'worktrees (.git is a file)'],
-	bare: ['bare repo', 'bare repos'],
-	nested: [
-		'checkout inside another checkout',
-		'checkouts inside another checkout',
-	],
-	hidden: ['hidden directory', 'hidden directories'],
-	node_modules: ['node_modules', 'node_modules'],
-	symlink: ['symlink', 'symlinks'],
-	invalid_name: [
-		'repo whose name starts with @',
-		'repos whose name starts with @',
-	],
-	unreadable: [
-		'directory that could not be read',
-		'directories that could not be read',
-	],
-};
 
 export type Skipped = {path: string; reason: SkipReason};
 
@@ -940,181 +878,8 @@ export async function scanWorkdir(
 }
 
 // ============================================================================
-// Output
+// Where the scan lives
 // ============================================================================
-
-function table(rows: string[][]): string {
-	const widths: number[] = [];
-	for (const row of rows) {
-		for (const [index, cell] of row.entries())
-			widths[index] = Math.max(widths[index] ?? 0, cell.length);
-	}
-
-	return rows
-		.map(row =>
-			row
-				.map((cell, index) =>
-					index === row.length - 1 ? cell : cell.padEnd(widths[index]!),
-				)
-				.join('  ')
-				.trimEnd(),
-		)
-		.join('\n');
-}
-
-const TABLE_PREFIXES = 4;
-const TABLE_REPOS = 4;
-const TABLE_DROPPED = 12;
-
-function plural(count: number, noun: string): string {
-	return `${count} ${noun}${count === 1 ? '' : 's'}`;
-}
-
-/** The scan as the table `lasagna scan` prints. */
-export function formatScan(scan: ScanResult): string {
-	const lines = [
-		`${scan.workdir}: ${plural(scan.repos.length, 'repo')} (depth ${scan.depth})`,
-	];
-	if (scan.repos.length > 0) {
-		lines.push(
-			'',
-			table([
-				['REPO', 'BRANCH', 'LANGUAGES', 'HAS', 'TICKET KEYS'],
-				...scan.repos.map(repo => {
-					const prefixes = Object.entries(repo.tickets.prefixes);
-					const more = prefixes.length - TABLE_PREFIXES;
-					return [
-						repo.relativePath,
-						repo.defaultBranch ?? '-',
-						repo.languages
-							.map(
-								({language, share}) =>
-									`${language} ${Math.round(share * 100)}%`,
-							)
-							.join(', ') || '-',
-						[
-							...(
-								['.pappardelle.yml', 'CLAUDE.md', 'AGENTS.md'] as const
-							).filter(name => repo.files[name]),
-							...(repo.files.readme ? ['README'] : []),
-						].join(' ') || '-',
-						prefixes
-							.slice(0, TABLE_PREFIXES)
-							.map(([prefix, {keys}]) => `${prefix} ${keys}`)
-							.join(', ') + (more > 0 ? ` (+${more})` : '') || '-',
-					];
-				}),
-			]),
-		);
-	}
-
-	const prefixes = Object.entries(scan.prefixes);
-	if (prefixes.length > 0) {
-		const shareList = (repoShares: Record<string, number> | undefined) => {
-			const repos = Object.entries(repoShares ?? {});
-			const more = repos.length - TABLE_REPOS;
-			return (
-				repos
-					.slice(0, TABLE_REPOS)
-					.map(([repo, share]) => `${repo} ${share.toFixed(2)}`)
-					.join(', ') + (more > 0 ? ` (+${more})` : '') || '-'
-			);
-		};
-
-		lines.push(
-			'',
-			'Ticket prefixes. The default repo is where your local branches with the prefix are (3 keys or more), else the largest share of its keys.',
-			table([
-				[
-					'PREFIX',
-					'KEYS',
-					'DEFAULT REPO',
-					'SHARE OF KEYS',
-					'IN LOCAL BRANCHES',
-				],
-				...prefixes.map(([prefix, summary]) => [
-					prefix,
-					String(summary.keys),
-					summary.defaultRepo,
-					shareList(summary.repos),
-					shareList(summary.localRepos),
-				]),
-			]),
-		);
-	}
-
-	const dropped = Object.entries(scan.droppedPrefixes)
-		.map(([prefix, {commits, prs}]) => ({prefix, mentions: commits + prs}))
-		.sort((a, b) => b.mentions - a.mentions);
-	if (dropped.length > 0) {
-		const more = dropped.length - TABLE_DROPPED;
-		lines.push(
-			'',
-			`Dropped, in no branch name and opening no PR title: ${dropped
-				.slice(0, TABLE_DROPPED)
-				.map(({prefix, mentions}) => `${prefix} ${mentions}`)
-				.join(', ')}${more > 0 ? ` (+${more})` : ''}`,
-		);
-	}
-
-	const skips = Object.entries(scan.skipped.counts) as Array<
-		[SkipReason, number]
-	>;
-	if (skips.length > 0) {
-		lines.push(
-			'',
-			`Skipped: ${skips
-				.map(
-					([reason, count]) =>
-						`${count} ${SKIP_REASON_LABELS[reason][count === 1 ? 0 : 1]}`,
-				)
-				.join(', ')}`,
-		);
-	}
-
-	for (const {name, paths} of scan.nameClashes) {
-		lines.push(
-			'',
-			`Name clash: ${paths.length} repos are named ${name}, and state is kept by name: ${paths.join(', ')}`,
-		);
-	}
-
-	const withoutPrs = scan.repos.filter(repo => repo.tickets.prsSkipped);
-	const failed = scan.repos.filter(repo => repo.errors.length > 0);
-	if (withoutPrs.length > 0) {
-		lines.push(
-			'',
-			'PRs not read:',
-			...withoutPrs.map(
-				repo => `  ${repo.relativePath}: ${repo.tickets.prsSkipped}`,
-			),
-		);
-	}
-
-	if (failed.length > 0) {
-		lines.push(
-			'',
-			'Errors:',
-			...failed.flatMap(repo =>
-				repo.errors.map(error => `  ${repo.relativePath}: ${error}`),
-			),
-		);
-	}
-
-	return lines.join('\n');
-}
-
-// ============================================================================
-// The command
-// ============================================================================
-
-export type ScanCommandDeps = {
-	cwd: string;
-	env: NodeJS.ProcessEnv;
-	out: (text: string) => void;
-	err: (text: string) => void;
-	now?: () => Date;
-};
 
 /**
  * The directory a work dir command runs on: the one named, else the nearest
@@ -1136,85 +901,4 @@ export function writeScan(scan: ScanResult): string {
 	fs.mkdirSync(path.dirname(file), {recursive: true});
 	fs.writeFileSync(file, `${JSON.stringify(scan, null, 2)}\n`);
 	return file;
-}
-
-/** Exit codes: 0 scanned, 1 the directory or scan.json failed, 2 usage. */
-export async function runScanCommand(
-	argv: string[],
-	deps: ScanCommandDeps,
-): Promise<number> {
-	if (argv.some(arg => arg === '--help' || arg === '-h')) {
-		deps.out(SCAN_HELP);
-		return 0;
-	}
-
-	const usage = (message: string) => {
-		deps.err(`${message}\n${SCAN_USAGE}`);
-		return 2;
-	};
-
-	let parsed;
-	try {
-		parsed = parseArgs({
-			args: argv,
-			allowPositionals: true,
-			options: {
-				depth: {type: 'string'},
-				json: {type: 'boolean'},
-				'dry-run': {type: 'boolean'},
-			},
-		});
-	} catch (error) {
-		return usage(error instanceof Error ? error.message : String(error));
-	}
-
-	const {values, positionals} = parsed;
-	if (positionals.length > 1) return usage('scan takes one directory');
-	const depth =
-		values.depth === undefined ? DEFAULT_DEPTH : Number(values.depth);
-	if (!Number.isInteger(depth) || depth < 0)
-		return usage('--depth needs a whole number, 0 or more');
-
-	const workdir = resolveWorkdirArgument(positionals[0], deps.cwd, deps.env);
-	if (!fs.statSync(workdir, {throwIfNoEntry: false})?.isDirectory()) {
-		deps.err(`${workdir} is not a directory`);
-		return 1;
-	}
-
-	const scan = await scanWorkdir(fs.realpathSync(workdir), {
-		depth,
-		env: deps.env,
-		now: deps.now?.(),
-	});
-	let written: string | undefined;
-	if (!values['dry-run']) {
-		try {
-			written = writeScan(scan);
-		} catch (error) {
-			deps.err(
-				`Could not write ${path.join(scan.workdir, WORKDIR_SCAN_FILE)}: ${error instanceof Error ? error.message : String(error)}`,
-			);
-			return 1;
-		}
-	}
-
-	if (values.json) {
-		deps.out(JSON.stringify(scan, null, 2));
-	} else {
-		deps.out(formatScan(scan));
-		deps.out(
-			written ? `\nWrote ${written}` : '\nDry run: scan.json not written',
-		);
-	}
-
-	return 0;
-}
-
-export function defaultScanCommandDeps(): ScanCommandDeps {
-	return {
-		cwd: process.cwd(),
-		env: process.env,
-		out: text => console.log(text),
-		err: text => console.error(text),
-	};
 }
