@@ -86,7 +86,6 @@ function setup(
 		},
 		settle: {closing: new Set(), liveSessions: () => new Set()},
 		readWorktreePath: async name => `/worktrees/${name}`,
-		readMainWorktree: async mainRoot => ({path: mainRoot, branch: 'master'}),
 		readDirty: async () => false,
 		readEmoji: () => undefined,
 		readConfig: () => null,
@@ -137,10 +136,8 @@ test('every repo’s spaces land in one list, named repo:KEY, with the work dir�
 	expect(h.errors).toEqual([]);
 	expect(h.spaces.map(space => space.name)).toEqual([
 		'@work:main',
-		'api:main',
 		'api:STA-9',
 		'api:STA-1',
-		'web:main',
 		'web:STA-1',
 	]);
 });
@@ -168,12 +165,9 @@ test('a repo whose tracker cannot be built still shows its spaces, and the other
 	expect(h.errors).toEqual([]);
 	expect(h.spaces.map(space => space.name)).toEqual([
 		'@work:main',
-		'api:main',
 		'api:STA-9',
 		'api:STA-1',
-		'web:main',
 		'web:STA-1',
-		'bad:main',
 		'bad:BAD-1',
 	]);
 	// The others still have their issues, and the repo is named once.
@@ -192,10 +186,7 @@ test('a space carries its repo, its own key and its repo’s tag', async () => {
 	expect(space.repo).toBe('web');
 	expect(space.key).toBe('STA-1');
 	expect(space.repoTag).toBe('we');
-	// A main space is called by its repo already, and the root is no repo's.
-	expect(
-		h.spaces.find(each => each.name === 'api:main')?.repoTag,
-	).toBeUndefined();
+	// The root is no repo's.
 	expect(h.spaces[0]?.repo).toBe('@work');
 	expect(h.spaces[0]?.repoTag).toBeUndefined();
 });
@@ -233,13 +224,13 @@ test('each repo’s tracker is asked for its own keys only', async () => {
 	expect(new Set(fetched('web').flat())).toEqual(new Set(['STA-1']));
 });
 
-test('the work dir’s own main space is its root, and a repo’s is its main checkout', async () => {
+test('the work dir’s own main space is its root, and a repo’s main checkout has no row', async () => {
 	const h = setup(twoRepos());
 	await h.settle();
 	const path = (name: string) =>
 		h.spaces.find(each => each.name === name)?.worktreePath;
 	expect(path('@work:main')).toBe('/work/@work');
-	expect(path('api:main')).toBe('/work/api');
+	expect(h.spaces.some(each => each.name === 'api:main')).toBe(false);
 	// A space's worktree is looked up by the name the stores route on.
 	expect(path('web:STA-1')).toBe('/worktrees/web:STA-1');
 });
@@ -305,9 +296,7 @@ test('a space closed in one repo leaves the list, and the other repo’s stay', 
 	await h.settle();
 	expect(h.spaces.map(space => space.name)).toEqual([
 		'@work:main',
-		'api:main',
 		'api:STA-9',
-		'web:main',
 		'web:STA-1',
 	]);
 });

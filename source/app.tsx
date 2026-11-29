@@ -175,7 +175,6 @@ import {
 	addableRepos,
 	addRepoRefusal,
 	buildWorkdirRailRows,
-	isRepoMainSpace,
 	nextWorkdirGrouping,
 	workdirRowLabel,
 	type WorkdirGrouping,
@@ -347,7 +346,6 @@ interface AppProps {
 /** The keys a work dir's rail adds, as the help lists them. */
 const WORKDIR_HELP_KEYS: KeybindingConfig[] = [
 	{key: 't', name: 'Group by repo / by ticket', run: ''},
-	{key: 'r', name: "Fold / unfold the repos' main spaces", run: ''},
 	{key: 'a', name: 'Add a repo to the selected space', run: ''},
 ];
 
@@ -597,30 +595,21 @@ export default function App({
 	const railGroups = useMemo(() => getRailGroups(configMemo), [configMemo]);
 	const [workdirGrouping, setWorkdirGrouping] =
 		useState<WorkdirGrouping>('repo');
-	const [mainsFolded, setMainsFolded] = useState(false);
 	const workdirRepoNames = useMemo(
 		() => workdir?.repos.map(repo => repo.name) ?? [],
 		[workdir],
 	);
 	const groupedRows = useCallback(
-		(
-			displaySpaces: readonly SpaceData[],
-			headers: boolean,
-			selected: SpaceData | undefined,
-		) =>
+		(displaySpaces: readonly SpaceData[], headers: boolean) =>
 			workdir
 				? buildWorkdirRailRows({
 						displaySpaces,
 						grouping: workdirGrouping,
 						repos: workdirRepoNames,
-						// A repo's main space that something selected (a highlight
-						// request) stays on screen.
-						mainsFolded:
-							mainsFolded && !(selected && isRepoMainSpace(selected)),
 						headers,
 					})
 				: buildRailRows({displaySpaces, groups: railGroups, headers}),
-		[workdir, workdirGrouping, workdirRepoNames, mainsFolded, railGroups],
+		[workdir, workdirGrouping, workdirRepoNames, railGroups],
 	);
 	const railNow = useCallback(() => {
 		if (!railGrouped || searchNow.current) return null;
@@ -628,7 +617,6 @@ export default function App({
 		const rows = groupedRows(
 			[...spaces, ...displaySpacesRef.current.filter(space => space.isPending)],
 			!stackedLayout,
-			spaces[selectedIndex],
 		);
 		return {rows, cursor: resolveCursorRow(rows, spaces[selectedIndex])};
 	}, [railGrouped, groupedRows, stackedLayout, currentSelection]);
@@ -983,7 +971,6 @@ export default function App({
 				liveSessions: () => liveInnerSessions(),
 			},
 			readWorktreePath: getWorktreePathAsync,
-			readMainWorktree: getMainWorktreeInfo,
 			readDirty: isWorktreeDirty,
 			readConfig: repo => repoConfigs.get(repo.name) ?? null,
 			readEmoji: (repo, config, issueKey, cachedIssue) =>
@@ -2252,15 +2239,6 @@ export default function App({
 
 					break;
 				}
-				case 'r': {
-					if (!workdir) break;
-					// A hidden row can't hold the selection: it moves to the root.
-					if (!mainsFolded && selectedSpaceNow()?.isMainWorktree)
-						selectSpace(workdir.rootMain);
-					setMainsFolded(folded => !folded);
-
-					break;
-				}
 				default: {
 					const updateAction = resolveUpdateKeyAction(
 						input,
@@ -3214,17 +3192,9 @@ export default function App({
 	const railRows = useMemo(
 		() =>
 			railGrouped && !isSearching
-				? groupedRows(displaySpaces, !stackedLayout, spaces[selectedIndex])
+				? groupedRows(displaySpaces, !stackedLayout)
 				: null,
-		[
-			railGrouped,
-			isSearching,
-			displaySpaces,
-			groupedRows,
-			stackedLayout,
-			spaces,
-			selectedIndex,
-		],
+		[railGrouped, isSearching, displaySpaces, groupedRows, stackedLayout],
 	);
 	const cursorRow = railRows
 		? resolveCursorRow(railRows, spaces[selectedIndex])
@@ -3277,12 +3247,8 @@ export default function App({
 		totalWorkspaces,
 	);
 	const agentCount = spaces.filter(space => isAgentSpace(space)).length;
-	// A work dir's main spaces are its repos', which the rail counts itself.
-	const workspaceBoxTrailing = workdir
-		? `${workdir.repos.length} repo${workdir.repos.length === 1 ? '' : 's'}`
-		: agentCount > 1
-			? `${agentCount} agents`
-			: undefined;
+	const workspaceBoxTrailing =
+		!workdir && agentCount > 1 ? `${agentCount} agents` : undefined;
 	const matchCount = filteredDisplaySpaces.length;
 	// A dialog takes the list's place, so its count would describe rows nobody sees.
 	const isListShown = !railInputBlocked && !isZooming;

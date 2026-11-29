@@ -1,5 +1,5 @@
-// The rail of a work dir: the root main space, each repo's main space under
-// a header that folds, then every repo's spaces grouped by repo or by ticket.
+// The rail of a work dir: the root main space, then every repo's spaces
+// grouped by repo or by ticket. A repo's main checkout has no row.
 // The rows are the same kinds the single-repo rail draws (rail-groups.ts).
 
 import {isWorkdirRepoName} from './repo-config-files.ts';
@@ -23,16 +23,6 @@ export function nextWorkdirGrouping(current: WorkdirGrouping): WorkdirGrouping {
 
 const GROUP_COLOR = '#4b9fea';
 const TICKETS_COLOR = '#c678dd';
-const MAINS_COLOR = 'gray';
-
-/** The header the repos' main spaces sit under. */
-export const MAIN_SPACES_GROUP: RailGroup = {
-	id: 'workdir-main-spaces',
-	name: 'repos',
-	color: MAINS_COLOR,
-	statuses: [],
-	categories: [],
-};
 
 /** The header ticket spaces sit under when the rail is grouped by repo. */
 export const TICKET_SPACES_GROUP: RailGroup = {
@@ -139,11 +129,9 @@ export function buildWorkdirRailRows(options: {
 	grouping: WorkdirGrouping;
 	/** The work dir's repos in its order; a repo not among them goes last. */
 	repos: readonly string[];
-	/** Whether the repos' main spaces are hidden under their header. */
-	mainsFolded: boolean;
 	headers?: boolean;
 }): RailRow[] {
-	const {displaySpaces, grouping, repos, mainsFolded, headers = true} = options;
+	const {displaySpaces, grouping, repos, headers = true} = options;
 	const repoOrder = (space: SpaceData) => {
 		const index = space.repo === undefined ? -1 : repos.indexOf(space.repo);
 		return index === -1 ? repos.length : index;
@@ -152,23 +140,9 @@ export function buildWorkdirRailRows(options: {
 	const byRepoOrder = (a: SpaceData, b: SpaceData) =>
 		repoOrder(a) - repoOrder(b);
 	const rootMains = displaySpaces.filter(space => isRootMainSpace(space));
-	const repoMains = displaySpaces
-		.filter(space => isRepoMainSpace(space))
-		.sort(byRepoOrder);
 	const workspaces = displaySpaces.filter(space => !isAgentSpace(space));
 
 	const rows: RailRow[] = rootMains.map(space => ({kind: 'space', space}));
-	if (repoMains.length > 0) {
-		if (headers)
-			rows.push({
-				kind: 'header',
-				group: MAIN_SPACES_GROUP,
-				count: repoMains.length,
-				folded: mainsFolded,
-			});
-		if (!mainsFolded || !headers)
-			rows.push(...repoMains.map(space => ({kind: 'space' as const, space})));
-	}
 
 	const groups = new Map<string, {group: RailGroup; spaces: SpaceData[]}>();
 	const add = (name: string, space: SpaceData) => {

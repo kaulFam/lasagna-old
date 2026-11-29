@@ -495,7 +495,7 @@ repos:
 Start `lasagna` at the work dir's root (or anywhere in it outside its configured repos, or from anywhere with `--workdir <dir>`) and one rail shows all of it, in a tmux session named `lasagna-wd-<work dir>`:
 
 - The work dir's own main space leads the rail. Its agent runs at the work dir's root, and its state is kept under `@<work dir>`.
-- Each repo's main space sits under a `repos` header, which `r` folds.
+- A repo's main checkout has no row: work happens in spaces, and the work dir's own main space is where to talk to Lasagna about all of them.
 - Every repo's spaces follow, grouped by repo. `t` groups them by ticket instead, so a ticket with a space in two repos reads as one. Each row carries a short tag for its repo.
 - `n` opens the usual dialog, for one repo: the one the selected space is in, else the one you last made a space in. Type an issue key and the dialog moves to the repo that key's prefix belongs in, with that repo's profiles. `Tab` lists every repo, the ones the prefix is worked on in first; `Space` ticks several. When a prefix is worked on in more than one repo, `Enter` shows that list first, on the suggested repo, and `Enter` again confirms it.
 

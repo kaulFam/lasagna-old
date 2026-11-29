@@ -62,16 +62,12 @@ const rows = (
 		displaySpaces: twoRepos,
 		grouping: 'repo',
 		repos: REPOS,
-		mainsFolded: false,
 		...options,
 	});
 
-test('grouped by repo: the root main space, the repos\u2019 main spaces, then each repo over its spaces', () => {
+test('grouped by repo: the root main space, then each repo over its spaces; a repo\u2019s main space has no row', () => {
 	expect(shape(rows())).toEqual([
 		'  @work:main',
-		'# repos (2) [open]',
-		'  api:main',
-		'  web:main',
 		'# api (2)',
 		'  api:B2B-12',
 		'  api:API-7',
@@ -86,9 +82,6 @@ test('repos keep the order the work dir lists them in, whatever order their spac
 	expect(shape(rows({displaySpaces: shuffled, repos: ['web', 'api']}))).toEqual(
 		[
 			'  @work:main',
-			'# repos (2) [open]',
-			'  web:main',
-			'  api:main',
 			'# web (2)',
 			'  web:WEB-30',
 			'  web:B2B-12',
@@ -99,15 +92,12 @@ test('repos keep the order the work dir lists them in, whatever order their spac
 	);
 });
 
-test('a repo with no space has a main space and no group', () => {
+test('a repo with no space has no group', () => {
 	const noWebSpaces = twoRepos.filter(
 		each => each.repo !== 'web' || each.isMainWorktree,
 	);
 	expect(shape(rows({displaySpaces: noWebSpaces}))).toEqual([
 		'  @work:main',
-		'# repos (2) [open]',
-		'  api:main',
-		'  web:main',
 		'# api (2)',
 		'  api:B2B-12',
 		'  api:API-7',
@@ -117,9 +107,6 @@ test('a repo with no space has a main space and no group', () => {
 test('grouped by ticket: a key is one header over every repo that has it, newest first', () => {
 	expect(shape(rows({grouping: 'ticket'}))).toEqual([
 		'  @work:main',
-		'# repos (2) [open]',
-		'  api:main',
-		'  web:main',
 		'# WEB-30 (1)',
 		'  web:WEB-30',
 		'# B2B-12 (2)',
@@ -130,24 +117,9 @@ test('grouped by ticket: a key is one header over every repo that has it, newest
 	]);
 });
 
-test('the repos\u2019 main spaces fold under their header, and the root main space never does', () => {
-	expect(shape(rows({mainsFolded: true}))).toEqual([
+test('without headers the order holds', () => {
+	expect(shape(rows({headers: false}))).toEqual([
 		'  @work:main',
-		'# repos (2) [folded]',
-		'# api (2)',
-		'  api:B2B-12',
-		'  api:API-7',
-		'# web (2)',
-		'  web:B2B-12',
-		'  web:WEB-30',
-	]);
-});
-
-test('without headers the order holds and nothing is hidden: there is no header to unfold', () => {
-	expect(shape(rows({headers: false, mainsFolded: true}))).toEqual([
-		'  @work:main',
-		'  api:main',
-		'  web:main',
 		'  api:B2B-12',
 		'  api:API-7',
 		'  web:B2B-12',
@@ -174,17 +146,17 @@ test('on the ticket rail a space started from a description waits above the tick
 	const built = shape(
 		rows({grouping: 'ticket', displaySpaces: [...twoRepos, described]}),
 	);
-	expect(built.slice(3, 6)).toEqual(['  web:main', '~ ', '# WEB-30 (1)']);
+	expect(built.slice(0, 3)).toEqual(['  @work:main', '~ ', '# WEB-30 (1)']);
 	// On the repo rail it is one of its repo's.
 	expect(shape(rows({displaySpaces: [...twoRepos, described]})).at(-3)).toBe(
 		'~ ',
 	);
 });
 
-test('only the root main space leads the rail as an agent row; the repos\u2019 scroll with the list', () => {
+test('only the root main space leads the rail as an agent row', () => {
 	const {agents, spaces} = splitAgentRows(rows());
 	expect(shape(agents)).toEqual(['  @work:main']);
-	expect(shape(spaces)[0]).toBe('# repos (2) [open]');
+	expect(shape(spaces)[0]).toBe('# api (2)');
 });
 
 test('j and k walk the spaces of every repo and step over the headers', () => {
@@ -202,8 +174,6 @@ test('j and k walk the spaces of every repo and step over the headers', () => {
 
 	expect(walked).toEqual([
 		'@work:main',
-		'api:main',
-		'web:main',
 		'api:B2B-12',
 		'api:API-7',
 		'web:B2B-12',
@@ -252,9 +222,6 @@ test('grouped by repo, ticket spaces lead under a header of their own', () => {
 	const displaySpaces = [rootMain, ticket, ...twoRepos.slice(1)];
 	expect(shape(rows({displaySpaces}))).toEqual([
 		'  @work:main',
-		'# repos (2) [open]',
-		'  api:main',
-		'  web:main',
 		'# tickets (1)',
 		'  @work:B2B-12',
 		'# api (2)',
@@ -276,9 +243,6 @@ test('grouped by ticket, a ticket space sits under its key like any space', () =
 	];
 	expect(shape(rows({displaySpaces, grouping: 'ticket'}))).toEqual([
 		'  @work:main',
-		'# repos (2) [open]',
-		'  api:main',
-		'  web:main',
 		'# B2B-12 (1)',
 		'  @work:B2B-12',
 		'# API-7 (1)',
@@ -292,9 +256,6 @@ test('a ticket space being made leads its header as a pending row', () => {
 		shape(rows({displaySpaces: [rootMain, pending, ticket, apiMain, webMain]})),
 	).toEqual([
 		'  @work:main',
-		'# repos (2) [open]',
-		'  api:main',
-		'  web:main',
 		'# tickets (2)',
 		'~ @work:B2B-40',
 		'  @work:B2B-12',

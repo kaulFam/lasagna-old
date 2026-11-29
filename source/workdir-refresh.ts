@@ -15,8 +15,6 @@ import type {WorkdirRepo, WorkdirRuntime} from './workdir-runtime.ts';
 import {WorkspaceRefresh} from './workspace-refresh.ts';
 import type {StatusReader} from './workspace-status.ts';
 
-type MainWorktree = {path: string; branch: string};
-
 export type WorkdirRefreshDeps = {
 	detailReady?: Promise<void>;
 	/** A reader whose reads share one tmux listing, keyed by space name. */
@@ -25,8 +23,6 @@ export type WorkdirRefreshDeps = {
 	/** What `settle` needs, in space names. */
 	settle: SettleDeps;
 	readWorktreePath: (name: string) => Promise<string | null>;
-	/** A checkout's path and branch, read in that checkout. */
-	readMainWorktree: (mainRoot: string) => Promise<MainWorktree | null>;
 	readDirty: (path: string) => Promise<boolean | null>;
 	/** A repo's profile emoji for a space, from that repo's config. */
 	readEmoji: (
@@ -120,10 +116,11 @@ export class WorkdirRefresh {
 			statusReader: () => async (statusKey, key) =>
 				this.sharedReader()(statusKey, named(key)),
 			readWorktreePath: async key => deps.readWorktreePath(named(key)),
-			// The work dir is no checkout: its main space is its root.
+			// The work dir is no checkout: its main space is its root. A repo's
+			// main space is not shown (see publish), so it is not read either.
 			readMainWorktree: repo.isWorkdir
 				? async () => ({path: repo.context.root, branch: MAIN_WORKTREE_KEY})
-				: async () => deps.readMainWorktree(repo.context.mainRoot),
+				: async () => null,
 			readDirty: repo.isWorkdir ? async () => null : deps.readDirty,
 			statusKey: async (key, mainBranch) =>
 				spaceStatusKey(
@@ -160,7 +157,13 @@ export class WorkdirRefresh {
 			const next = update(previous);
 			// A ticket space's repos can change with nothing else about it having.
 			if (next === previous && !repo.isWorkdir) return merged;
-			const named = next.map(space => this.named(repo, space));
+			// A repo's main checkout is no row of a work dir's rail: work happens
+			// in spaces, and the work dir's own main space is the one to talk to.
+			// Each repo's refresh still adds a main space, so it is dropped here
+			// on every update; with nothing else changed, the rail sees no change.
+			const named = next
+				.filter(space => repo.isWorkdir || !space.isMainWorktree)
+				.map(space => this.named(repo, space));
 			if (
 				named.length === mine.length &&
 				named.every((space, index) => space === mine[index])

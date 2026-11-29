@@ -169,18 +169,21 @@ try {
 	);
 
 	const byRepo = await expectFrame(
-		'the root main space, the repos, and each repo over its spaces',
+		'the root main space, then each repo over its spaces',
 		lines =>
 			lines[0]!.startsWith('╭─ 🍝 work ') &&
-			has(lines, '▾ repos (2)') &&
 			has(lines, 'api-server (2)') &&
 			has(lines, 'web-app (1)') &&
 			has(lines, 'B2B-12 in web-app'),
 	);
-	assert.match(
+	assert.doesNotMatch(
 		byRepo[0]!,
-		/ 2 repos ─╮$/,
-		'the workspace box counts the repos',
+		/ repos? ─╮$/,
+		'the workspace box does not count the repos',
+	);
+	assert.ok(
+		!has(byRepo, 'repos ('),
+		"a repo's main checkout has no row and no header",
 	);
 	assert.match(byRepo[2]!, /main/, 'the root main space leads the rail');
 	assert.match(byRepo[3]!, /^╰─+╯$/, 'the workspace box holds it alone');
@@ -196,9 +199,6 @@ try {
 	assert.deepEqual(
 		railRows.map(row => row.replace(/^\S+ /, '')),
 		[
-			'repos (2)',
-			'api-server',
-			'web-app',
 			'(2)',
 			'as B2B-12 B2B-12 in api-server',
 			'as API-7 API-7 in api-server',
@@ -229,25 +229,12 @@ try {
 		has(lines, 'api-server (2)'),
 	);
 
-	await view.stdin.write('r');
-	const folded = await expectFrame(
-		"r folds the repos' main spaces under their header",
-		lines => has(lines, '▸ repos (2)'),
-	);
-	assert.ok(
-		!rows(folded).some(row => /^\S+ (api-server|web-app)$/.test(row)),
-		'the main space rows are hidden',
-	);
-	assert.match(folded[2]!, /main/, 'the root main space stays');
-	await view.stdin.write('r');
-	await expectFrame('r again unfolds them', lines => has(lines, '▾ repos (2)'));
-
 	await view.stdin.write('/');
 	await view.stdin.write('web-app');
 	const search = await expectFrame(
 		"a search by repo name finds that repo's spaces",
 		lines =>
-			lines[0]!.endsWith(' 2 matches ─╮') && has(lines, 'B2B-12 in web-app'),
+			lines[0]!.endsWith(' 1 match ─╮') && has(lines, 'B2B-12 in web-app'),
 	);
 	assert.ok(!has(search, 'in api-server'), 'and none of another repo');
 	await view.stdin.write('\u001B');
@@ -321,9 +308,8 @@ try {
 		has(lines, 'api-server (2)'),
 	);
 
-	// Down to the first space of api-server: the root, two repo main spaces,
-	// then it.
-	await view.stdin.write('jjj');
+	// Down from the root to the first space of api-server.
+	await view.stdin.write('j');
 	await view.stdin.write('x');
 	await expectFrame(
 		'x asks to close the selected space, named with its repo',

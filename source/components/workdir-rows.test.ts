@@ -5,7 +5,6 @@ import React from 'react';
 import {render, until} from '../../test/helpers/render.ts';
 import type {RailRow} from '../rail-groups.ts';
 import type {SpaceData} from '../types.ts';
-import {MAIN_SPACES_GROUP} from '../workdir-rail.ts';
 import {railGroupHeaderText} from './RailGroupHeader.tsx';
 import RepoPicker from './RepoPicker.tsx';
 import SpaceListItem from './SpaceListItem.tsx';
@@ -117,7 +116,13 @@ test('a ticket space\u2019s row carries every repo\u2019s tag, and each repo\u20
 
 const mains = (folded: boolean): Extract<RailRow, {kind: 'header'}> => ({
 	kind: 'header',
-	group: MAIN_SPACES_GROUP,
+	group: {
+		id: 'folding',
+		name: 'repos',
+		color: 'gray',
+		statuses: [],
+		categories: [],
+	},
 	count: 4,
 	folded,
 });
