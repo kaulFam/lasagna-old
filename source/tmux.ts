@@ -216,10 +216,14 @@ import {
 	spaceBareKey,
 	spaceConfig,
 	spaceNameIn,
+	spaceRepoRoots,
 	spaceReportedConfig,
 	ticketMembers,
 } from './space-scope.ts';
-import {ticketCompanionSplits} from './ticket-companions.ts';
+import {
+	companionCommandIn,
+	ticketCompanionSplits,
+} from './ticket-companions.ts';
 import {isWorkdirRepoName} from './repo-config-files.ts';
 import {
 	calculateIdealListHeightForCount,
@@ -2886,7 +2890,13 @@ async function attachViewers(
 					: ensureCompanionSession(
 							issueKey,
 							mainWorktreePath,
-							companionCommand,
+							// Only the work dir's own spaces live outside a checkout.
+							isWorkdirRepoName(spaceRepoRoots(issueKey)?.name ?? '')
+								? companionCommandIn(
+										companionCommand,
+										mainWorktreePath ?? getWorktreePath(issueKey),
+									)
+								: companionCommand,
 							options.run ?? runTmux,
 						)
 				: Promise.resolve(false),

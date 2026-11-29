@@ -4,6 +4,8 @@
 // any other, so the TUI frames them and `lasagna companion` reaches them
 // by name.
 
+import fs from 'node:fs';
+import path from 'node:path';
 import {
 	DEFAULT_COMPANION_COMMAND,
 	getCompanionCommand,
@@ -37,4 +39,27 @@ export function ticketCompanionSplits(
 			cwd: member.worktreePath,
 		};
 	});
+}
+
+/** Whether `dir` is a git checkout or inside one. */
+function insideCheckout(dir: string): boolean {
+	for (let at = path.resolve(dir); ; at = path.dirname(at)) {
+		if (fs.existsSync(path.join(at, '.git'))) return true;
+		if (path.dirname(at) === at) return false;
+	}
+}
+
+/**
+ * The companion command for a space whose directory is `dir`. The default
+ * git UI has nothing to open outside a checkout, such as a work dir's root
+ * that is no repo of its own, so there it is a shell, as in a ticket folder.
+ * A command you configured is left as it is.
+ */
+export function companionCommandIn(
+	command: string,
+	dir: string | null | undefined,
+): string {
+	return command === DEFAULT_COMPANION_COMMAND && dir && !insideCheckout(dir)
+		? ''
+		: command;
 }

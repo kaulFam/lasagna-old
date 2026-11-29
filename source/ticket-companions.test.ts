@@ -1,8 +1,15 @@
 import {test, expect} from 'bun:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import {tempDir} from '../test/helpers/temp-dir.ts';
 import {DEFAULT_COMPANION_COMMAND, type ConfigLoad} from './config.ts';
 import type {RepoContext} from './repo-context.ts';
 import {newSpaceIdentity} from './space-identity.ts';
-import {ticketCompanionSplits, ticketPaneName} from './ticket-companions.ts';
+import {
+	companionCommandIn,
+	ticketCompanionSplits,
+	ticketPaneName,
+} from './ticket-companions.ts';
 import {createCompanionSplit, type OuterTmuxRunner} from './tmux.ts';
 
 const repo = (name: string, load: ConfigLoad) =>
@@ -95,4 +102,17 @@ test('a split given a directory starts there; one given none starts where the co
 		{runner},
 	);
 	expect(directoryOf(started[1]!)).toBe('/tickets/B2B-5');
+});
+
+test('outside a checkout the default git UI gives way to a shell, and a configured command does not', () => {
+	const workdir = tempDir('companion-workdir-');
+	const repoDir = path.join(workdir, 'api');
+	fs.mkdirSync(path.join(repoDir, '.git', 'objects'), {recursive: true});
+	fs.mkdirSync(path.join(repoDir, 'src'));
+
+	expect(companionCommandIn(DEFAULT_COMPANION_COMMAND, workdir)).toBe('');
+	expect(companionCommandIn('lazygit', workdir)).toBe('lazygit');
+	expect(
+		companionCommandIn(DEFAULT_COMPANION_COMMAND, path.join(repoDir, 'src')),
+	).toBe(DEFAULT_COMPANION_COMMAND);
 });
