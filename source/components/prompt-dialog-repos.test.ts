@@ -17,12 +17,12 @@ const profiles = (name: string) =>
 type Repo = {name: string; root: string};
 
 /** A work dir of three repos, each with a profile of its own, and its scan. */
-function workdir() {
+function workdir(dataConfig = profiles('data-profile')) {
 	const fixture = workdirFixture({
 		repos: {
 			api: {'.pappardelle.yml': profiles('api-profile')},
 			web: {'.pappardelle.yml': profiles('web-profile')},
-			data: {'.pappardelle.yml': profiles('data-profile')},
+			data: {'.pappardelle.yml': dataConfig},
 		},
 		workdirConfig: listRepos,
 	});
@@ -50,8 +50,12 @@ type Submission = {input: string; profile: string | null; repos?: string[]};
 /** The ready work a repo's tracker lists, as a tracker that can list it does. */
 type Ready = Partial<Record<'api' | 'web' | 'data', string[]>>;
 
-async function renderDialog(last?: 'api' | 'web' | 'data', ready: Ready = {}) {
-	const repos = workdir();
+async function renderDialog(
+	last?: 'api' | 'web' | 'data',
+	ready: Ready = {},
+	dataConfig?: string,
+) {
+	const repos = workdir(dataConfig);
 	for (const [label, identifiers] of Object.entries(ready)) {
 		const {name} = repos[label as keyof Ready];
 		setRepoProviderSources(name, {});
@@ -80,6 +84,7 @@ async function renderDialog(last?: 'api' | 'web' | 'data', ready: Ready = {}) {
 					repoChoices({repos: names, input, suggestions, lastUsed}),
 				contextOf: (name: string) =>
 					repoContext(all.find(repo => repo.name === name)!.root),
+				names,
 			},
 		}),
 		{width: 90, height: 30},
@@ -198,6 +203,33 @@ test('free text that names a repo goes in that repo without asking', async () =>
 	await view.stdin.write('\r');
 	await until(() => submitted.length === 1);
 	expect(submitted[0]!.repos).toEqual([data.name]);
+});
+
+test('a repo named in free text is no keyword for its profiles', async () => {
+	// The data repo's name starts `data-`, which a key-prefix keyword like
+	// `DATA-` would match as a word.
+	const dataConfig = [
+		'version: 1',
+		'default_profile: data-profile',
+		'profiles:',
+		'  data-profile:',
+		'    display_name: data-profile',
+		'  key-profile:',
+		'    display_name: key-profile',
+		'    keywords: ["DATA-"]',
+		'',
+	].join('\n');
+	const {view, submitted, shows, data} = await renderDialog(
+		'api',
+		{},
+		dataConfig,
+	);
+	await view.stdin.write(`speed up ${data.name} login`);
+	await shows(`+ New Session in ${data.name}`);
+	await view.stdin.write('\r');
+	await view.stdin.write('\r');
+	await until(() => submitted.length === 1);
+	expect(submitted[0]!.profile).toBe('data-profile');
 });
 
 test('Escape in the list goes back to the prompt and changes nothing', async () => {

@@ -54,7 +54,7 @@ import {ReadyWorkList, useReadyWork} from './ReadyWork.tsx';
 import {INPUT_INDEX, resolveSubmission} from './ready-picker.ts';
 import {promptDialogLayout} from './prompt-dialog-layout.ts';
 import RepoPicker from './RepoPicker.tsx';
-import type {RepoChoices} from '../repo-picker.ts';
+import {withoutRepoNames, type RepoChoices} from '../repo-picker.ts';
 
 /** React key for the profile-less row, which has no profile name to use. */
 const DEFERRED_ROW_KEY = '__deferred__';
@@ -77,6 +77,8 @@ export type RepoField = {
 	 */
 	choicesFor: (input: string) => RepoChoices;
 	contextOf: (name: string) => DialogRepo | undefined;
+	/** Every repo of the work dir, whose names are no profile keywords. */
+	names: readonly string[];
 	/**
 	 * What a space made in more than one repo is configured by: the work dir
 	 * itself, whose lead agent it is. Without it, the first repo picked.
@@ -311,13 +313,21 @@ export default function PromptDialog({
 	const isPromptStage =
 		!isPicking && ready.closeTarget === null && repoStage === 'closed';
 
+	// What profiles are matched against: on a work dir's rail, the text without
+	// the repo names in it, which pick the repo and are no profile keywords.
+	const profileInput = useMemo(
+		() =>
+			repos ? withoutRepoNames(effectiveInput, repos.names) : effectiveInput,
+		[repos, effectiveInput],
+	);
+
 	// Live preview of what the first Enter will do. Deferred inputs (issue keys)
 	// still say so and still spawn on that one Enter; everything else advertises
 	// the profile the picker will preselect.
 	const preview = useMemo((): ProfileSelection | null => {
 		if (!config) return null;
-		return determineProfileForInput(config, effectiveInput);
-	}, [config, effectiveInput]);
+		return determineProfileForInput(config, profileInput);
+	}, [config, profileInput]);
 	const canOverrideAgent = useMemo(
 		() =>
 			isInTmux && config !== null && listAgentProfiles(config, {}).length > 1,
@@ -336,12 +346,19 @@ export default function PromptDialog({
 			config
 				? pickerOptions(
 						config,
-						effectiveInput,
+						profileInput,
 						canOverrideAgent,
 						savedProfileFor?.(effectiveInput, config, repo?.name),
 					)
 				: [],
-		[config, effectiveInput, canOverrideAgent, savedProfileFor, repo],
+		[
+			config,
+			profileInput,
+			effectiveInput,
+			canOverrideAgent,
+			savedProfileFor,
+			repo,
+		],
 	);
 
 	const shownOptions =

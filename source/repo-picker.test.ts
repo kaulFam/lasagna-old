@@ -1,14 +1,15 @@
 import {test, expect} from 'bun:test';
 import {press} from '../test/helpers/key-press.ts';
 import {
-	reposNamedIn,
 	defaultRepoIndex,
 	formatShare,
 	pickedRepos,
 	repoChoices,
 	repoPickerStep,
 	repoPickerWindow,
+	reposNamedIn,
 	toggleRepo,
+	withoutRepoNames,
 } from './repo-picker.ts';
 import {parseScanSuggestions} from './scan-suggestions.ts';
 
@@ -240,4 +241,16 @@ test('a share reads as a whole percent', () => {
 	expect(formatShare(0.62)).toBe('62%');
 	expect(formatShare(1)).toBe('100%');
 	expect(formatShare(0.004)).toBe('<1%');
+});
+
+test('repo names come out of free text, issue keys and other words stay', () => {
+	const repos = ['tts-business', 'api'];
+
+	expect(
+		withoutRepoNames('speed up tts-business login', repos).split(/\s+/),
+	).toEqual(['speed', 'up', 'login']);
+	expect(withoutRepoNames('TTS-123 in TTS-Business, not tts', repos)).toBe(
+		'TTS-123 in  , not tts',
+	);
+	expect(withoutRepoNames('rapid apis', repos)).toBe('rapid apis');
 });

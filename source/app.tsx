@@ -738,6 +738,7 @@ export default function App({
 					lastUsed: lastSpaceRepo.current,
 				}),
 			contextOf: (name: string) => workdir.repo(name)?.context,
+			names: workdirRepoNames,
 			ticket: workdir.own.context,
 		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps

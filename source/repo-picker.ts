@@ -117,6 +117,26 @@ export function reposNamedIn(text: string, repos: readonly string[]): string[] {
 }
 
 /**
+ * Free text with the work dir's repo names taken out, as whole words in any
+ * case. A repo name picks the repo; it is no keyword for that repo's profiles,
+ * so `tts-business` doesn't match a profile whose keyword is `TTS-`.
+ */
+export function withoutRepoNames(
+	text: string,
+	repos: readonly string[],
+): string {
+	let rest = text;
+	for (const name of repos) {
+		rest = rest.replaceAll(
+			new RegExp(`(^|[^\\w-])${escapeRegExp(name)}(?=$|[^\\w-])`, 'gi'),
+			'$1 ',
+		);
+	}
+
+	return rest;
+}
+
+/**
  * The repos to offer for what is typed. An issue key leads with the repos its
  * prefix is worked on in, largest share first, and opens on the prefix's
  * default repo; the other repos follow in the work dir's order. Without a

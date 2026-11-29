@@ -718,6 +718,19 @@ test('validateConfig accepts config without default_profile (uses first profile)
 	expect((raw as Record<string, unknown>)['default_profile']).toBe('my-app');
 });
 
+test("without default_profile, the profile for the repo's own team_prefix is the default", () => {
+	const raw = {
+		version: 1,
+		team_prefix: 'b2b',
+		profiles: {
+			tts: {display_name: 'TTS Core', team_prefix: 'TTS'},
+			b2b: {display_name: 'B2B Business', team_prefix: 'B2B'},
+		},
+	};
+	validateConfig(raw);
+	expect((raw as Record<string, unknown>)['default_profile']).toBe('b2b');
+});
+
 test('validateConfig rejects empty string default_profile', () => {
 	const raw = {
 		version: 1,

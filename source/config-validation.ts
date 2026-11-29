@@ -549,9 +549,25 @@ export function configErrors(config: unknown): string[] {
 			);
 		}
 
-		// If no default_profile specified, resolve it to the first profile key
+		// If no default_profile specified, resolve it to the profile for the
+		// repo's own team_prefix, so text that names no profile files its issue
+		// where the repo's issues go; else to the first profile key.
 		if (cfg['default_profile'] === undefined) {
-			const firstKey = Object.keys(profiles)[0];
+			const teamPrefix =
+				typeof cfg['team_prefix'] === 'string'
+					? cfg['team_prefix'].toUpperCase()
+					: undefined;
+			const ownKey = teamPrefix
+				? Object.keys(profiles).find(key => {
+						const prefix = (profiles[key] as Record<string, unknown>)?.[
+							'team_prefix'
+						];
+						return (
+							typeof prefix === 'string' && prefix.toUpperCase() === teamPrefix
+						);
+					})
+				: undefined;
+			const firstKey = ownKey ?? Object.keys(profiles)[0];
 			if (firstKey) {
 				(cfg as Record<string, unknown>)['default_profile'] = firstKey;
 			}
