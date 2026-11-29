@@ -462,6 +462,8 @@ Pappardelle is designed for single-repo workflows, but (experimentally) you can 
 
 Setup writes only `repos.<name>.inferred` in `.lasagna/workdir.yml`, plus a top-level `version`, profile and shared issue tracker for the work dir's own spaces when they're missing. Settings you add beside `inferred`, your comments and a repo's own `.pappardelle.yml` stay and win over anything inferred; re-running setup rewrites only `inferred`. Repos never need a Lasagna file of their own.
 
+Setup ends by checking what the rail needs: the CLI of each issue tracker and VCS host, installed and logged in (`acli jira auth status`, `gh auth status`), each repo's companion command, and `tmux`, `jq` and `yq`. Anything missing is listed with the command that fixes it, and from a terminal setup offers to run the logins for you.
+
 | Flag              |                                                                           |
 | ----------------- | ------------------------------------------------------------------------- |
 | `--yes`           | Don't ask: take the high-confidence values and the guessed default prefix |

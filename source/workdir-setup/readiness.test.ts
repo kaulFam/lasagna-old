@@ -1,0 +1,117 @@
+import {test, expect} from 'bun:test';
+import {
+	checkReadiness,
+	formatReadiness,
+	offerLogins,
+	type ConfigUse,
+	type ReadinessDeps,
+} from './readiness.ts';
+
+const jira = {provider: 'jira', base_url: 'https://acme.atlassian.net'};
+
+function repo(config: Record<string, unknown> = {}): ConfigUse {
+	return {
+		repo: 'api',
+		config: {issue_tracker: jira, ...config},
+		originUrl: 'git@github.com:acme/api.git',
+		checkout: true,
+	};
+}
+
+// A machine with every program on PATH, where `loggedOut` names the CLIs
+// whose auth status fails until a login runs.
+function machine(
+	options: {
+		missing?: string[];
+		loggedOut?: string[];
+		env?: NodeJS.ProcessEnv;
+	} = {},
+) {
+	const loggedOut = new Set(options.loggedOut);
+	const runs: Array<{command: string; args: string[]; input?: string}> = [];
+	const deps: ReadinessDeps = {
+		env: options.env ?? {},
+		platform: 'darwin',
+		which: name => (options.missing?.includes(name) ? null : `/bin/${name}`),
+		async run(command) {
+			if (command === 'tmux')
+				return {code: 0, stdout: 'tmux 3.6a\n', stderr: ''};
+			return loggedOut.has(command)
+				? {code: 1, stdout: '', stderr: 'unauthorized'}
+				: {code: 0, stdout: '', stderr: ''};
+		},
+		async runInTerminal(command, args, input) {
+			runs.push({command, args, ...(input === undefined ? {} : {input})});
+			loggedOut.delete(command);
+			return 0;
+		},
+	};
+	return {deps, runs};
+}
+
+test('a work dir with everything installed and logged in is ready', async () => {
+	const checks = await checkReadiness([repo()], machine().deps);
+
+	expect(checks.every(check => check.ok)).toBe(true);
+	expect(formatReadiness(checks)).toStartWith('\nReady: acli, gh, gitui, tmux');
+});
+
+test('acli not logged in is listed with the login for the configured site', async () => {
+	const {deps} = machine({
+		loggedOut: ['acli'],
+		env: {JIRA_EMAIL: 'me@acme.com'},
+	});
+
+	const text = formatReadiness(await checkReadiness([repo()], deps));
+
+	expect(text).toContain('Before you open the rail:');
+	expect(text).toContain('✗ acli (jira, for api): not logged in');
+	expect(text).toContain(
+		'echo "$JIRA_API_TOKEN" | acli jira auth login --site acme.atlassian.net --email me@acme.com --token',
+	);
+});
+
+test('a missing companion program is listed with its install line', async () => {
+	const {deps} = machine({missing: ['lazygit']});
+
+	const text = formatReadiness(
+		await checkReadiness([repo({companion_command: 'lazygit -p .'})], deps),
+	);
+
+	expect(text).toContain('✗ lazygit (companion for api): not installed');
+	expect(text).toContain('brew install lazygit');
+});
+
+test('an accepted login runs with the token on stdin, and is checked again', async () => {
+	const {deps, runs} = machine({
+		loggedOut: ['acli'],
+		env: {JIRA_EMAIL: 'me@acme.com', JIRA_API_TOKEN: 'secret'},
+	});
+	const out: string[] = [];
+	const checks = await checkReadiness([repo()], deps);
+
+	const after = await offerLogins(checks, deps, {
+		ask: async () => 'y',
+		out: text => out.push(text),
+	});
+
+	expect(runs).toStrictEqual([
+		{
+			command: 'acli',
+			args: [
+				'jira',
+				'auth',
+				'login',
+				'--site',
+				'acme.atlassian.net',
+				'--email',
+				'me@acme.com',
+				'--token',
+			],
+			input: 'secret\n',
+		},
+	]);
+	expect(after.every(check => check.ok)).toBe(true);
+	expect(out.join('\n')).toContain('✓ acli (jira, for api): logged in');
+	expect(out.join('\n')).not.toContain('secret');
+});

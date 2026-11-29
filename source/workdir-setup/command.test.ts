@@ -9,6 +9,25 @@ import {
 } from '../../test/helpers/scan-fixture.ts';
 import {tempDir} from '../../test/helpers/temp-dir.ts';
 import {runSetupCommand, type SetupCommandDeps} from './command.ts';
+import type {ReadinessDeps} from './readiness.ts';
+
+// A machine for the closing readiness check: every program but `missing` is
+// on PATH, and every CLI is logged in, so no test runs the real acli or gh.
+function machine(missing: string[] = []): ReadinessDeps {
+	return {
+		env: {},
+		platform: 'darwin',
+		which: name => (missing.includes(name) ? null : `/bin/${name}`),
+		async run(command) {
+			return command === 'tmux'
+				? {code: 0, stdout: 'tmux 3.6a', stderr: ''}
+				: {code: 0, stdout: '', stderr: ''};
+		},
+		async runInTerminal() {
+			return 0;
+		},
+	};
+}
 
 // A `claude` on PATH. The tool check is the run without --add-dir; it reports
 // the Atlassian read tools. A repo run answers with the values in the file
@@ -79,6 +98,7 @@ function setup(
 			homeConfigDir: path.join(home, '.lasagna'),
 			repoTimeoutMs: 3000,
 			toolCheckTimeoutMs: 3000,
+			readiness: machine(),
 			...deps,
 		});
 		return {exit, out: out.join('\n'), err: err.join('\n')};
@@ -146,6 +166,18 @@ describe('lasagna setup', () => {
 
 		expect(exit).toBe(0);
 		expect(fs.existsSync(path.join(fixture.work, '.lasagna'))).toBe(false);
+	});
+
+	test('it ends with what the rail still needs, and keeps its exit code', async () => {
+		const {run} = setup({api: {values: [value('team_prefix', 'API')]}});
+
+		const {exit, out} = await run(['--yes', '--repo', 'api'], {
+			readiness: machine(['yq']),
+		});
+
+		expect(exit).toBe(0);
+		expect(out).toContain('Before you open the rail:');
+		expect(out).toContain('✗ yq (used by idow): not installed');
 	});
 
 	test('a re-run keeps comments and your own keys, and rewrites only inferred', async () => {

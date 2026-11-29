@@ -16,6 +16,8 @@ import {
 	layerOf,
 	loadRawMergedConfig,
 	readConfigLayers,
+	repoConfigPaths,
+	workdirRepoRoots,
 	type ConfigPaths,
 } from '../config.ts';
 import {ConfigNotFoundError, ConfigValidationError} from '../config-errors.ts';
@@ -34,6 +36,7 @@ import {
 import {
 	PROJECT_CONFIG_NAME,
 	WORKDIR_CONFIG_FILE,
+	workdirRepoName,
 } from '../repo-config-files.ts';
 import {
 	WORKDIR_SCAN_FILE,
@@ -43,6 +46,14 @@ import {
 	type RepoScan,
 	type ScanResult,
 } from '../workdir-scan.ts';
+import {
+	checkReadiness,
+	defaultReadinessDeps,
+	formatReadiness,
+	offerLogins,
+	type ConfigUse,
+	type ReadinessDeps,
+} from './readiness.ts';
 
 export const SETUP_USAGE =
 	'Usage: lasagna setup [dir] [--repo <name>] [--no-claude] [--yes] [--dry-run] [--model <model>] [--depth N]';
@@ -75,6 +86,12 @@ export const SETUP_HELP = `
 	.pappardelle.yml stay, and win over what was inferred. A repo whose answer
 	is invalid, or whose merged config would not validate, is reported and
 	left as it was.
+
+	Last, it checks what the rail needs: each issue tracker's and VCS host's
+	CLI, installed and logged in (acli, gh), each repo's companion command,
+	and tmux, jq and yq. It prints the command that fixes each one, and from
+	a terminal offers to run the logins for you. The check never changes the
+	exit code.
 
 	Options
 	  --repo <name>    Learn one repo only
@@ -1148,6 +1165,55 @@ function mergedConfigErrors(
 	}
 }
 
+/**
+ * Every repo's merged config, and the work dir's own, as they would be read
+ * if the workdir config read `text`. A repo with no config, or a broken one,
+ * is left out: setup reports those on its own.
+ */
+function configUses(
+	text: string,
+	repos: RepoScan[],
+	workdir: string,
+	homeConfigDir: string,
+): ConfigUse[] {
+	const scratch = makeScratch();
+	try {
+		const file = path.join(scratch, WORKDIR_CONFIG_FILE);
+		fs.mkdirSync(path.dirname(file), {recursive: true});
+		fs.writeFileSync(file, text);
+		const read = (paths: ConfigPaths) => {
+			try {
+				return loadRawMergedConfig(paths);
+			} catch {
+				return undefined;
+			}
+		};
+
+		const uses: ConfigUse[] = [];
+		for (const repo of repos) {
+			const config = read(configPathsFor(repo, scratch, homeConfigDir));
+			if (config) {
+				uses.push({
+					repo: repo.name,
+					config,
+					originUrl: repo.originUrl ?? undefined,
+					checkout: true,
+				});
+			}
+		}
+
+		const own = read({
+			...repoConfigPaths(workdirRepoRoots(scratch)),
+			homeConfigDir,
+		});
+		if (own)
+			uses.push({repo: workdirRepoName(workdir), config: own, checkout: false});
+		return uses;
+	} finally {
+		fs.rmSync(scratch, {recursive: true, force: true});
+	}
+}
+
 // ============================================================================
 // Showing a proposal
 // ============================================================================
@@ -1318,6 +1384,8 @@ export type SetupCommandDeps = {
 	repoTimeoutMs?: number;
 	toolCheckTimeoutMs?: number;
 	now?: () => Date;
+	/** For the closing check of what the rail needs; real commands by default. */
+	readiness?: ReadinessDeps;
 };
 
 type SetupOptions = {
@@ -1746,7 +1814,27 @@ export async function runSetupCommand(
 	}
 
 	const reported = proposals.filter(({problems}) => problems.length > 0);
-	const finish = (outcome: string) => {
+	const sharedTracker = sharedIssueTracker(proposals);
+	// What the rail needs, checked against the config setup leaves behind:
+	// the file as written, as proposed on a dry run, else as it was.
+	const reportReadiness = async (text: string) => {
+		const readiness = deps.readiness ?? defaultReadinessDeps(deps.env);
+		const uses = configUses(text, scan.repos, workdir, homeConfigDir);
+		const checks = await checkReadiness(uses, readiness);
+		deps.out(formatReadiness(checks));
+		if (
+			deps.interactive &&
+			!options.yes &&
+			checks.some(check => !check.ok && check.login)
+		)
+			await offerLogins(checks, readiness, {ask: deps.ask, out: deps.out});
+	};
+
+	const onDisk = () =>
+		fs.existsSync(configFile)
+			? fs.readFileSync(configFile, 'utf8')
+			: documentText(document);
+	const finish = async (outcome: string, text = onDisk()) => {
 		if (reported.length > 0) {
 			deps.out(
 				[
@@ -1760,15 +1848,15 @@ export async function runSetupCommand(
 		}
 
 		deps.out(`\n${outcome}`);
+		await reportReadiness(text);
 		return reported.length > 0 ? 3 : 0;
 	};
 
-	const sharedTracker = sharedIssueTracker(proposals);
-	const write = (written: Document) => {
+	const write = async (written: Document) => {
 		scaffoldTopLevel(written, workdir, sharedTracker);
 		fs.mkdirSync(path.dirname(configFile), {recursive: true});
 		fs.writeFileSync(configFile, documentText(written));
-		return finish(`Wrote ${configFile}`);
+		return finish(`Wrote ${configFile}`, documentText(written));
 	};
 
 	deps.out(`\nProposed for ${configFile}:`);
@@ -1784,7 +1872,11 @@ export async function runSetupCommand(
 	if (summary.length > 0) deps.out(summary.join('\n'));
 	const pending = changes.filter(({changed}) => changed);
 
-	if (options.dryRun) return finish('Dry run: nothing written');
+	if (options.dryRun) {
+		const preview = candidate.clone();
+		scaffoldTopLevel(preview, workdir, sharedTracker);
+		return finish('Dry run: nothing written', documentText(preview));
+	}
 	if (pending.length === 0 && topLevel.length === 0)
 		return finish('Nothing to change');
 	if (options.yes) return write(candidate);
@@ -1889,7 +1981,7 @@ export async function runSetupCommand(
 					continue;
 				}
 
-				return write(parseDocument(edited));
+				return await write(parseDocument(edited));
 			} finally {
 				fs.rmSync(scratch, {recursive: true, force: true});
 			}
