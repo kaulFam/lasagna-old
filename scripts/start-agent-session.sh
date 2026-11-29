@@ -249,7 +249,12 @@ AGENT_SESSION_ENV=(
 # This trust dialog was introduced in Claude Code v2.1.53 for directories with risky project settings
 # (e.g. .claude/commands/ with Bash tool access, hooks, etc.)
 if [[ "$AGENT_IS_CLAUDE" == "true" ]]; then
-    python3 -c "
+    # Run from this script's directory, not the worktree: there python3 may
+    # be a mise shim that refuses to run while the repo's config is untrusted,
+    # and the failure would be swallowed below. The path is made absolute first.
+    TRUST_PATH="$WORKTREE_PATH"
+    [[ "$TRUST_PATH" == /* ]] || TRUST_PATH="$PWD/$TRUST_PATH"
+    (cd "$SCRIPT_DIR" && python3 -c "
 import json, os, sys
 config_path = os.environ.get('LASAGNA_CLAUDE_CONFIG_PATH', os.path.expanduser('~/.claude.json'))
 try:
@@ -265,7 +270,7 @@ if not projects[path].get('hasTrustDialogAccepted'):
     projects[path]['hasTrustDialogAccepted'] = True
     with open(config_path, 'w') as f:
         json.dump(config, f, indent=2)
-" "$WORKTREE_PATH" 2>/dev/null || true
+" "$TRUST_PATH") 2>/dev/null || true
 fi
 
 # Launches are handed to tmux as the pane's command rather than typed at a

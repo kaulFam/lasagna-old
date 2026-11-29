@@ -401,13 +401,17 @@ create_issue() {
 _Original prompt:_
 
 $quoted_prompt"
-            # Convert markdown description to ADF JSON via the converter script
+            # Convert markdown description to ADF JSON via the converter script.
+            # It runs in the hooks directory, not the repo: idow works in the
+            # repo, where python3 may be a mise shim that refuses to run while
+            # the repo's mise config is untrusted.
             local script_dir
             script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-            local hooks_dir="$script_dir/../plugins/lasagna/hooks"
+            local hooks_dir
+            hooks_dir="$(cd "$script_dir/../plugins/lasagna/hooks" && pwd)"
             local adf_tmp
             adf_tmp=$(mktemp /tmp/lasagna-desc-XXXXXX.json)
-            if ! python3 "$hooks_dir/markdown_to_adf.py" "$description" > "$adf_tmp"; then
+            if ! (cd "$hooks_dir" && python3 "$hooks_dir/markdown_to_adf.py" "$description") > "$adf_tmp"; then
                 echo "Error: Failed to convert description to ADF format" >&2
                 rm -f "$adf_tmp"
                 return 1

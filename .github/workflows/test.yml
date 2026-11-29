@@ -205,6 +205,9 @@ jobs:
       - name: Issue project extraction
         run: ./scripts/test-extract-issue-project.sh
 
+      - name: Tracker helpers run outside the repo
+        run: ./scripts/test-tracker-helper-cwd.sh
+
       - name: tmux session name encoding
         run: ./scripts/test-session-name-encoding.sh
 
