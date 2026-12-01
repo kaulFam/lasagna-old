@@ -40,7 +40,9 @@ jobs:
   # its checksum to checksums.txt, which install.sh and lasagna update read.
   macapp:
     needs: release
-    runs-on: macos-latest
+    # Our own Mac when the repo variable MAC_RUNNER says so (see ci.yml).
+    # Releases run only from tags we push, never from a fork.
+    runs-on: ${{ fromJSON(vars.MAC_RUNNER || '"macos-latest"') }}
     steps:
       - uses: actions/checkout@v7
 

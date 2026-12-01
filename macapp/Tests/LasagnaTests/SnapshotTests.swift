@@ -14,6 +14,9 @@ final class SnapshotTests: XCTestCase {
     }
 
     func testRenderMainWindow() throws {
+        // A CI runner started as a background service has no screen
+        // session to draw windows in, even offscreen ones.
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "no window server session")
         _ = NSApplication.shared
         let cases: [(String, AppStore)] = [
             ("chat", SampleData.store()),
