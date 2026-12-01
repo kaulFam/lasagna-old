@@ -75,11 +75,11 @@ jobs:
     name: Mac app
     needs: changes
     if: needs.changes.outputs.macapp == 'true'
-    # The repo variable MAC_RUNNER picks the machine, as JSON: unset means
-    # GitHub's macos-latest; '["self-hosted","macOS","lasagna"]' means our
-    # own Mac. A pull request from a fork always gets GitHub's machine, so
-    # outside code never runs on ours.
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'macos-latest' || fromJSON(vars.MAC_RUNNER || '"macos-latest"') }}
+    # Pushes to main run where the repo variable MAC_RUNNER says, as JSON:
+    # unset means GitHub's macos-latest; '["self-hosted","macOS","lasagna"]'
+    # means our own Mac. Pull requests always get GitHub's machine, so no
+    # pull request's code runs on ours.
+    runs-on: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && fromJSON(vars.MAC_RUNNER || '"macos-latest"') || 'macos-latest' }}
     defaults:
       run:
         working-directory: macapp

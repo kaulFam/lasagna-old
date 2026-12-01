@@ -41,7 +41,7 @@ jobs:
   macapp:
     needs: release
     # Our own Mac when the repo variable MAC_RUNNER says so (see ci.yml).
-    # Releases run only from tags we push, never from a fork.
+    # Releases run only from tags we push, never from a pull request.
     runs-on: ${{ fromJSON(vars.MAC_RUNNER || '"macos-latest"') }}
     steps:
       - uses: actions/checkout@v7
